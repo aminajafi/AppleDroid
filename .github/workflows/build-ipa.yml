@@ -110,7 +110,7 @@ jobs:
               actual = config.count(old)
               if actual != expected:
                   raise SystemExit(f"Project identity migration expected {expected} matches for {old!r}, found {actual}")
-              config = config.replace(old, new, 1)
+              config = config.replace(old, new, expected)
           config = config.replace("Andarium uses ", "AppleDroid uses ")
           project.write_text(config)
 
