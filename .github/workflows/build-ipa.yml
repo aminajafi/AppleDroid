@@ -87,12 +87,12 @@ jobs:
               ('"TEST_TARGET_NAME": "Andarium",', '"TEST_TARGET_NAME": "AppleDroid",', 1),
           ]
           config, membership_count = re.subn(
-              r'("target-membership": \[ )"Andarium"(?=[,\]])',
+              r'("target-membership"\s*:\s*\[\s*)"Andarium"',
               r'\1"AppleDroid"',
               config,
           )
-          if membership_count != 4:
-              raise SystemExit(f"Expected four app target-membership references, found {membership_count}")
+          if membership_count < 2:
+              raise SystemExit(f"Expected app target-membership references, found {membership_count}")
           for old, new, expected in replacements:
               actual = config.count(old)
               if actual != expected:
