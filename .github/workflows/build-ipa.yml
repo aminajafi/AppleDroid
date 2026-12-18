@@ -50,6 +50,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import shutil
+          import re
 
           app = Path("source/Andarium/Andarium/Shared/AndariumApp.swift")
           source = app.read_text()
@@ -77,7 +78,6 @@ jobs:
           config = project.read_text()
           replacements = [
               ('"name": "Andarium",', '"name": "AppleDroid",', 1),
-              ('"target-membership": [ "Andarium",', '"target-membership": [ "AppleDroid",', 4),
               ('"product": "Products/Andarium.app",', '"product": "Products/AppleDroid.app",', 1),
               ('"test-host-target": "Andarium",', '"test-host-target": "AppleDroid",', 1),
               ('        "Andarium",', '        "AppleDroid",', 2),
@@ -86,6 +86,13 @@ jobs:
               ('"TEST_HOST": "$(BUILT_PRODUCTS_DIR)/Andarium.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Andarium",', '"TEST_HOST": "$(BUILT_PRODUCTS_DIR)/AppleDroid.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/AppleDroid",', 1),
               ('"TEST_TARGET_NAME": "Andarium",', '"TEST_TARGET_NAME": "AppleDroid",', 1),
           ]
+          config, membership_count = re.subn(
+              r'("target-membership": \\[ )"Andarium"(?=[,\\]])',
+              r'\\1"AppleDroid"',
+              config,
+          )
+          if membership_count != 4:
+              raise SystemExit(f"Expected four app target-membership references, found {membership_count}")
           for old, new, expected in replacements:
               actual = config.count(old)
               if actual != expected:
