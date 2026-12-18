@@ -39,4 +39,4 @@ AppleDroid is being developed as a distinct RABOTEC product, building on the tec
 
 AppleDroid is an independent project and is not affiliated with or endorsed by Apple, Google, LineageOS, or the Kali Linux project.
 
-This project builds on the Andarium technical foundation. Preserve applicable upstream copyright notices and comply with the upstream **GNU GPL v2** license and all third-party component licenses. See [LICENSE](LICENSE) once the license file is added.
+This project builds on the Andarium technical foundation. Preserve applicable upstream copyright notices and comply with the upstream **GNU GPL v2** license and all third-party component licenses. See [LICENSE](LICENSE).
