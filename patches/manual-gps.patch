@@ -1,0 +1,495 @@
+--- a/Andarium/Andarium/Live/LiveRuntime.swift
++++ b/Andarium/Andarium/Live/LiveRuntime.swift
+@@ -2151,8 +2151,16 @@
+     /// a run does.
+     private func updateLocation() {
+         guard let model else { return }
++        let manualFix: LocationFix? = model.guest.flatMap { guest in
++            guard let latitude = guest.manualLatitude, let longitude = guest.manualLongitude else { return nil }
++            return LocationFix(
++                utcNanoseconds: Int64(Date().timeIntervalSince1970 * 1_000_000_000),
++                latitude: latitude, longitude: longitude, approximate: false,
++                horizontalAccuracy: 5)
++        }
++        location.setManualFix(manualFix)
+         location.update(
+-            enabled: model.locationShownOn, authorization: model.locationAuthorization,
++            enabled: model.locationShownOn || manualFix != nil, authorization: model.locationAuthorization,
+             foreground: active && !holdsGuestStill, running: normalRun)
+     }
+ 
+--- a/Andarium/Andarium/Shared/HomeSections.swift
++++ b/Andarium/Andarium/Shared/HomeSections.swift
+@@ -1,6 +1,7 @@
+ // SPDX-License-Identifier: GPL-2.0-or-later
+ 
+ import AndariumCore
++import MapKit
+ import SwiftUI
+ 
+ /// A titled section of Home: rows in one glass panel under a small heading,
+@@ -672,25 +673,186 @@
+ 
+ struct LocationRow: View {
+     @Environment(AppModel.self) private var model
++    @State private var manualPickerPresented = false
+ 
+     var body: some View {
+         let access = model.locationAuthorization
+         let shownOn = model.locationShownOn
+         let approximate = access.isApproximate && shownOn
++        let hasManualLocation = model.guest?.manualLatitude != nil && model.guest?.manualLongitude != nil
+         OptionRow(
+             title: LocationWords.title, symbol: "location.fill",
+-            detail: LocationWords.detail(for: access, shownOn: shownOn),
++            detail: hasManualLocation
++                ? String(localized: "Manual GPS is configured") : LocationWords.detail(for: access, shownOn: shownOn),
+             detailAction: approximate ? { model.permissionPrompt = .location } : nil,
+-            dimmed: access.refuses
++            dimmed: access.refuses && !hasManualLocation
+         ) {
+-            Toggle(LocationWords.title, isOn: Binding(
+-                get: { model.locationShownOn },
+-                set: { model.setLocation($0) }
+-            ))
+-            .labelsHidden()
+-            .accessibilityIdentifier("home-location-switch")
++            HStack(spacing: 10) {
++                Button {
++                    manualPickerPresented = true
++                } label: {
++                    Image(systemName: "map")
++                }
++                .buttonStyle(.bordered)
++                .accessibilityLabel("Choose Manual GPS location")
++                .accessibilityIdentifier("home-manual-gps-button")
++                Toggle(
++                    LocationWords.title,
++                    isOn: Binding(
++                        get: { model.locationShownOn },
++                        set: { model.setLocation($0) }
++                    )
++                )
++                .labelsHidden()
++                .accessibilityIdentifier("home-location-switch")
++            }
+         }
+         .accessibilityHint(LocationWords.hint(for: access, shownOn: shownOn))
++        .sheet(isPresented: $manualPickerPresented) {
++            ManualLocationPicker(
++                initialLatitude: model.guest?.manualLatitude,
++                initialLongitude: model.guest?.manualLongitude,
++                onSave: { model.setManualLocation(latitude: $0.latitude, longitude: $0.longitude) },
++                onClear: { model.clearManualLocation() })
++        }
++    }
++}
++
++/// A per-guest coordinate picker. It uses MapKit search and map taps only; it
++/// never requests or reads the host device's current location.
++private struct ManualLocationPicker: View {
++    @Environment(\.dismiss) private var dismiss
++    @State private var cameraPosition: MapCameraPosition = .automatic
++    @State private var selectedCoordinate: CLLocationCoordinate2D?
++    @State private var query = ""
++    @State private var results: [MKMapItem] = []
++    @State private var searching = false
++    @State private var searchMessage: String?
++
++    let initialLatitude: Double?
++    let initialLongitude: Double?
++    let onSave: (CLLocationCoordinate2D) -> Void
++    let onClear: () -> Void
++
++    var body: some View {
++        NavigationStack {
++            VStack(spacing: 0) {
++                HStack {
++                    TextField("Search city, address or place", text: $query)
++                        .textFieldStyle(.roundedBorder)
++                        .submitLabel(.search)
++                        .onSubmit { Task { await search() } }
++                    Button("Search") { Task { await search() } }
++                        .disabled(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || searching)
++                }
++                .padding()
++
++                if searching {
++                    ProgressView().padding(.bottom, 8)
++                }
++                if let searchMessage {
++                    Text(searchMessage).font(.footnote).foregroundStyle(.secondary).padding(.horizontal)
++                }
++                if !results.isEmpty {
++                    ScrollView(.horizontal) {
++                        HStack {
++                            ForEach(Array(results.enumerated()), id: \.offset) { _, item in
++                                Button(item.name ?? item.placemark.title ?? "Place") {
++                                    choose(item.placemark.coordinate)
++                                    results = []
++                                }
++                                .buttonStyle(.bordered)
++                            }
++                        }
++                        .padding(.horizontal)
++                    }
++                    .padding(.bottom, 8)
++                }
++
++                MapReader { proxy in
++                    Map(position: $cameraPosition) {
++                        if let selectedCoordinate {
++                            Marker("Manual GPS", coordinate: selectedCoordinate)
++                        }
++                    }
++                    .onTapGesture { point in
++                        if let coordinate = proxy.convert(point, from: .local) { choose(coordinate) }
++                    }
++                    .overlay(alignment: .bottom) {
++                        if let selectedCoordinate {
++                            Text(
++                                String(format: "%.6f, %.6f", selectedCoordinate.latitude, selectedCoordinate.longitude)
++                            )
++                            .font(.caption.monospaced())
++                            .padding(9)
++                            .background(.regularMaterial, in: Capsule())
++                            .padding()
++                        } else {
++                            Text("Tap the map to select a location")
++                                .font(.footnote)
++                                .padding(9)
++                                .background(.regularMaterial, in: Capsule())
++                                .padding()
++                        }
++                    }
++                }
++            }
++            .navigationTitle("Manual GPS")
++            .navigationBarTitleDisplayMode(.inline)
++            .toolbar {
++                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
++                ToolbarItem(placement: .topBarTrailing) {
++                    if initialLatitude != nil && initialLongitude != nil {
++                        Button("Clear") {
++                            onClear(); dismiss()
++                        }
++                    }
++                }
++            }
++            .safeAreaInset(edge: .bottom) {
++                Button("Save location") {
++                    guard let selectedCoordinate else { return }
++                    onSave(selectedCoordinate)
++                    dismiss()
++                }
++                .buttonStyle(.borderedProminent)
++                .disabled(selectedCoordinate == nil)
++                .frame(maxWidth: .infinity)
++                .padding()
++                .background(.bar)
++            }
++            .onAppear {
++                if let latitude = initialLatitude, let longitude = initialLongitude {
++                    choose(CLLocationCoordinate2D(latitude: latitude, longitude: longitude))
++                }
++            }
++        }
++        .presentationDetents([.large])
++    }
++
++    private func choose(_ coordinate: CLLocationCoordinate2D) {
++        guard CLLocationCoordinate2DIsValid(coordinate) else { return }
++        selectedCoordinate = coordinate
++        cameraPosition = .region(
++            MKCoordinateRegion(
++                center: coordinate, span: MKCoordinateSpan(latitudeDelta: 0.08, longitudeDelta: 0.08)))
++    }
++
++    @MainActor private func search() async {
++        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
++        guard !text.isEmpty else { return }
++        searching = true
++        searchMessage = nil
++        defer { searching = false }
++        do {
++            let request = MKLocalSearch.Request()
++            request.naturalLanguageQuery = text
++            let response = try await MKLocalSearch(request: request).start()
++            results = response.mapItems
++            if results.isEmpty { searchMessage = "No matching places found" }
++        } catch {
++            searchMessage = error.localizedDescription
++        }
+     }
+ }
+ 
+--- a/Andarium/Andarium/Shared/Location.swift
++++ b/Andarium/Andarium/Shared/Location.swift
+@@ -49,6 +49,10 @@
+         if on, access == .notDetermined { source.request() }
+         applied()
+     }
++
++    /// Applies a guest configuration change without requesting or refreshing
++    /// host location permission.
++    func configurationChanged() { applied() }
+ 
+     /// Looks at the permission again: at launch and whenever Andarium becomes
+     /// active, since the person may have changed it in Settings.
+--- a/Andarium/Andarium/Shared/Model.swift
++++ b/Andarium/Andarium/Shared/Model.swift
+@@ -3225,8 +3225,31 @@
+     /// the question is under way. Access that was refused or taken away, or
+     /// Location Services off, shows it off, and the guest gets no position.
+     var locationShownOn: Bool {
++        if guest?.manualLatitude != nil && guest?.manualLongitude != nil { return true }
+         guard guest?.location == true else { return false }
+         return locationAuthorization.allowsLocating || locationAuthorization == .notDetermined
++    }
++
++    /// Stores a per-guest manual GPS coordinate. It is independent of the
++    /// iPhone's location permission and is applied to the guest GNSS session.
++    func setManualLocation(latitude: Double, longitude: Double) {
++        guard latitude.isFinite, longitude.isFinite,
++            (-90...90).contains(latitude), (-180...180).contains(longitude), guest != nil
++        else { return }
++        guest?.manualLatitude = latitude
++        guest?.manualLongitude = longitude
++        persistNow()
++        location?.configurationChanged()
++    }
++
++    /// Returns this guest to the real iPhone GPS source (or Off if its normal
++    /// Location switch is off).
++    func clearManualLocation() {
++        guard guest != nil else { return }
++        guest?.manualLatitude = nil
++        guest?.manualLongitude = nil
++        persistNow()
++        location?.configurationChanged()
+     }
+ 
+     /// The Location switch. Turning it on asks iOS for access at once, the
+@@ -3240,10 +3263,13 @@
+             locationAwaitsSettings = false
+             locationAsking = false
+             guest?.location = false
++            guest?.manualLatitude = nil
++            guest?.manualLongitude = nil
+             persistNow()
+             location?.setOn(false)
+             return
+         }
++        if guest?.manualLatitude != nil && guest?.manualLongitude != nil { return }
+         switch locationAuthorization {
+         case .servicesOff, .restricted, .denied:
+             permissionPrompt = .location
+--- a/Andarium/AndariumCore/Sources/AndariumCore/Guest.swift
++++ b/Andarium/AndariumCore/Sources/AndariumCore/Guest.swift
+@@ -32,6 +32,10 @@
+     /// GNSS receiver. Off for a new guest and for one stored before the
+     /// switch existed.
+     public var location: Bool
++    /// A manually selected WGS 84 coordinate for this guest's GNSS receiver.
++    /// Both values are nil unless Manual GPS is configured.
++    public var manualLatitude: Double?
++    public var manualLongitude: Double?
+     /// The person's choice to share this device's Bluetooth Low Energy radio
+     /// with the guest (central role only), read when the guest starts and
+     /// never during a run. Off for a new guest and for one stored before the
+@@ -76,14 +80,15 @@
+ 
+     private enum CodingKeys: String, CodingKey {
+         case cores, memoryMiB, capacityGiB, pendingCapacityGiB, microphone
+-        case includeInBackups, location, haptics, camera, root, background, bluetooth, clipboard
++        case includeInBackups, location, manualLatitude, manualLongitude, haptics, camera, root, background, bluetooth, clipboard
+         case portForwards, portForwardingOn, screenReader
+     }
+ 
+     public init(
+         cores: Int, memoryMiB: Int, capacityGiB: Int, pendingCapacityGiB: Int? = nil,
+         microphone: Bool = false, includeInBackups: Bool = false,
+-        location: Bool = false, haptics: Bool = true, camera: Bool = false, root: RootState = RootState(),
++        location: Bool = false, manualLatitude: Double? = nil, manualLongitude: Double? = nil,
++        haptics: Bool = true, camera: Bool = false, root: RootState = RootState(),
+         background: BackgroundMode = .default, bluetooth: Bool = false, clipboard: Bool = false,
+         portForwards: [PortForward] = [], portForwardingOn: Bool = true, screenReader: ScreenReaderChoices = ScreenReaderChoices(),
+         usedBytes: UInt64 = 0
+@@ -94,6 +99,8 @@
+         self.pendingCapacityGiB = pendingCapacityGiB
+         self.microphone = microphone
+         self.location = location
++        self.manualLatitude = manualLatitude
++        self.manualLongitude = manualLongitude
+         self.bluetooth = bluetooth
+         self.clipboard = clipboard
+         self.haptics = haptics
+@@ -115,6 +124,17 @@
+         pendingCapacityGiB = try values.decodeIfPresent(Int.self, forKey: .pendingCapacityGiB)
+         microphone = try values.decode(Bool.self, forKey: .microphone)
+         location = try values.decodeIfPresent(Bool.self, forKey: .location) ?? false
++        let latitude = try values.decodeIfPresent(Double.self, forKey: .manualLatitude)
++        let longitude = try values.decodeIfPresent(Double.self, forKey: .manualLongitude)
++        if let latitude, let longitude, latitude.isFinite, longitude.isFinite,
++            (-90...90).contains(latitude), (-180...180).contains(longitude)
++        {
++            manualLatitude = latitude
++            manualLongitude = longitude
++        } else {
++            manualLatitude = nil
++            manualLongitude = nil
++        }
+         bluetooth = try values.decodeIfPresent(Bool.self, forKey: .bluetooth) ?? false
+         clipboard = try values.decodeIfPresent(Bool.self, forKey: .clipboard) ?? false
+         includeInBackups = try values.decode(Bool.self, forKey: .includeInBackups)
+--- a/Andarium/AndariumCore/Sources/AndariumCore/LocationSession.swift
++++ b/Andarium/AndariumCore/Sources/AndariumCore/LocationSession.swift
+@@ -126,6 +126,9 @@
+     /// The position this reading accepted last: the only one offered to the
+     /// receiver again.
+     private var held: LocationFix?
++    /// A user-selected coordinate takes precedence over Core Location and
++    /// does not require host location permission.
++    private var manualFix: LocationFix?
+     /// The reading each accepted measurement was accepted in, for the last few.
+     private var acceptedIn: [LocationFix.Measurement: Int] = [:]
+     private var acceptedOrder: [LocationFix.Measurement] = []
+@@ -185,6 +188,30 @@
+         reconcile()
+     }
+ 
++    /// Selects or clears a manual GNSS position. The host location manager is
++    /// never started while a manual position is active.
++    public func setManualFix(_ fix: LocationFix?) {
++        guard manualFix?.latitude != fix?.latitude || manualFix?.longitude != fix?.longitude else {
++            manualFix = fix
++            return
++        }
++        manualFix = fix
++        if let fix {
++            held = nil
++            if locating {
++                updates.stop()
++                updates.discard()
++                sink.clear()
++                sink.report(fix)
++            }
++        } else if locating {
++            locating = false
++            sink.clear()
++            updates.stop()
++            reconcile()
++        }
++    }
++
+     /// The guest powered its receiver (true) or stopped it (false). Outside a
+     /// run the event is a late one and means nothing.
+     public func receiverPower(_ powered: Bool) {
+@@ -216,7 +243,7 @@
+ 
+     fileprivate func deliver(_ position: LocationFix, from stream: LocationStream) {
+         observeClocks()
+-        guard stream === self.stream, locating else { return }
++        guard stream === self.stream, locating, manualFix == nil else { return }
+         var fix = position
+         fix.approximate = authorization.isApproximate
+         if fix.approximate, (fix.horizontalAccuracy ?? 0) < Self.reducedAccuracyFloor { return }
+@@ -245,7 +272,7 @@
+         // The refusal of the current reading is latched before the clocks can
+         // replace the reading it belongs to: the event that finds a step of the
+         // wall clock must still end the reading.
+-        guard stream === self.stream, locating, self.failure != failure else {
++        guard stream === self.stream, locating, manualFix == nil, self.failure != failure else {
+             observeClocks()
+             return
+         }
+@@ -261,8 +288,8 @@
+     }
+ 
+     private var wanted: Bool {
+-        switchOn && authorization.allowsLocating && foreground && running && receiverPowered
+-            && deniedUnder == nil
++        switchOn && (manualFix != nil || authorization.allowsLocating) && foreground && running && receiverPowered
++            && (manualFix != nil || deniedUnder == nil)
+     }
+ 
+     /// Everything that changes starts a new reading, at once: the receiver's
+@@ -312,8 +339,13 @@
+         if want, !locating {
+             locating = true
+             failure = nil
+-            updates.start(stream)
+-            if let held { sink.report(held) }
++            if let manualFix {
++                updates.discard()
++                sink.report(manualFix)
++            } else {
++                updates.start(stream)
++                if let held { sink.report(held) }
++            }
+         } else if !want, locating {
+             locating = false
+             failure = nil
+--- a/Andarium/AndariumCore/Tests/AndariumCoreTests/GuestAndLifecycleTests.swift
++++ b/Andarium/AndariumCore/Tests/AndariumCoreTests/GuestAndLifecycleTests.swift
+@@ -21,6 +21,24 @@
+         #expect(guest.capacityGiB == 8)
+         #expect(!guest.includeInBackups)
+         #expect(!guest.microphone)
++    }
++
++    @Test func manualLocationIsStoredPerGuestAndInvalidCoordinatesAreDiscarded() throws {
++        var guest = Guest.fresh(on: ipad)
++        guest.manualLatitude = 35.6892
++        guest.manualLongitude = 51.3890
++        let encoded = try JSONEncoder().encode(guest)
++        let decoded = try JSONDecoder().decode(Guest.self, from: encoded)
++        #expect(decoded.manualLatitude == 35.6892)
++        #expect(decoded.manualLongitude == 51.3890)
++
++        let object = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
++        var invalid = object
++        invalid["manualLatitude"] = 91.0
++        let invalidData = try JSONSerialization.data(withJSONObject: invalid)
++        let sanitized = try JSONDecoder().decode(Guest.self, from: invalidData)
++        #expect(sanitized.manualLatitude == nil)
++        #expect(sanitized.manualLongitude == nil)
+     }
+ 
+     @Test func storageOnlyGrowsAndTheGrowthWaitsForTheNextStart() {
+--- a/Andarium/AndariumCore/Tests/AndariumCoreTests/LocationTests.swift
++++ b/Andarium/AndariumCore/Tests/AndariumCoreTests/LocationTests.swift
+@@ -159,6 +159,33 @@
+         #expect(recorder.starts == 0)
+         session.stream.deliver(fix())
+         #expect(recorder.reports.isEmpty)
++    }
++
++    @Test func manualPositionWorksWithoutHostLocationPermission() {
++        let (session, recorder) = rig()
++        let manual = LocationFix(
++            utcNanoseconds: clocks.wall, latitude: 35.6892, longitude: 51.3890,
++            approximate: false, horizontalAccuracy: 5)
++        session.setManualFix(manual)
++        session.update(enabled: true, authorization: .denied, foreground: true, running: true)
++        session.receiverPower(true)
++        #expect(session.isLocating)
++        #expect(recorder.starts == 0)
++        #expect(recorder.reports == [manual])
++    }
++
++    @Test func clearingManualPositionReturnsToThePermissionGatedHostSource() {
++        let (session, recorder) = rig()
++        let manual = LocationFix(
++            utcNanoseconds: clocks.wall, latitude: 35.6892, longitude: 51.3890,
++            approximate: false, horizontalAccuracy: 5)
++        session.setManualFix(manual)
++        session.update(enabled: true, authorization: .denied, foreground: true, running: true)
++        session.receiverPower(true)
++        session.setManualFix(nil)
++        #expect(!session.isLocating)
++        #expect(recorder.starts == 0)
++        #expect(recorder.reports == [manual])
+     }
+ 
+     @Test func approximateAccessReadsToo() {
