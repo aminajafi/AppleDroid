@@ -1,0 +1,174 @@
+name: Build unsigned RABOTEC AppleDroid IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build unsigned AppleDroid IPA
+    runs-on: xcode-27
+    timeout-minutes: 360
+    steps:
+      - name: Checkout AppleDroid
+        uses: actions/checkout@v4
+
+      - name: Checkout upstream Andarium 1.3
+        uses: actions/checkout@v4
+        with:
+          repository: imxieyi/Kernarium
+          ref: andarium-1.3
+          path: source
+          fetch-depth: 0
+
+      - name: Verify and apply Manual GPS patch
+        run: |
+          git -C source apply --check "$GITHUB_WORKSPACE/patches/manual-gps.patch"
+          git -C source apply "$GITHUB_WORKSPACE/patches/manual-gps.patch"
+          git -C source diff --check
+          # Xcode 27.1 SDK does not expose CMMotionManager.authorizationStatus.
+          # Remove only the executable optional authorization-status query.
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("source/Andarium/Andarium/Live/MotionSensors.swift")
+          lines = path.read_text().splitlines(keepends=True)
+          matches = [
+              i for i, line in enumerate(lines)
+              if "if #available" in line and "CMMotionManager.authorizationStatus" in line
+          ]
+          if len(matches) != 1:
+              raise SystemExit(f"Expected one executable CoreMotion authorization query, found {len(matches)}")
+          del lines[matches[0]]
+          path.write_text("".join(lines))
+          PY
+          # Apply the first RABOTEC AppleDroid product-branding layer.
+          python3 - <<'PY'
+          from pathlib import Path
+
+          app = Path("source/Andarium/Andarium/Shared/AndariumApp.swift")
+          source = app.read_text()
+          old = """                case .home:
+                    HomeView(hints: entry.hints)"""
+          new = """                case .home:
+                    RabotecHomeGate(hints: entry.hints)"""
+          if source.count(old) != 1:
+              raise SystemExit(f"Expected exactly one RootView home entry, found {source.count(old)}")
+          app.write_text(source.replace(old, new, 1))
+
+          home = Path("source/Andarium/Andarium/Shared/HomeView.swift")
+          source = home.read_text()
+          old = '.navigationTitle("Andarium")'
+          if source.count(old) != 1:
+              raise SystemExit(f"Expected exactly one Home navigation title, found {source.count(old)}")
+          home.write_text(source.replace(old, '.navigationTitle("AppleDroid")', 1))
+          import shutil
+          shutil.copyfile(
+              Path("branding/RabotecOnboarding.swift"),
+              Path("source/Andarium/Andarium/Shared/RabotecOnboarding.swift"),
+          )
+          PY
+          git -C source diff --check
+          git -C source status --short
+
+      - name: Install build tools
+        run: |
+          brew install cmake ninja meson pkg-config autoconf automake gettext libtool gperf groff python@3.12
+          echo "$(brew --prefix python@3.12)/bin" >> "$GITHUB_PATH"
+          echo "$(brew --prefix gettext)/bin" >> "$GITHUB_PATH"
+          brew link --force gettext
+          xcodebuild -version
+          major="$(xcodebuild -version | awk '/^Xcode / { split($2, v, "."); print v[1] }')"
+          if [ "$major" -lt 27 ]; then
+            echo "Andarium 1.3 requires Xcode 27 or newer; found Xcode $major" >&2
+            exit 1
+          fi
+          xcodebuild -downloadComponent MetalToolchain
+          python3 --version
+          MESA_VENV="$RUNNER_TEMP/mesa-build-venv"
+          "$(brew --prefix python@3.12)/bin/python3.12" -m venv "$MESA_VENV"
+          "$MESA_VENV/bin/python" -m pip install --upgrade pip
+          "$MESA_VENV/bin/python" -m pip install mako packaging pyyaml
+          echo "UML_MESA_PYTHON=$MESA_VENV/bin/python" >> "$GITHUB_ENV"
+          cmake --version
+          ninja --version
+
+      - name: Download accepted Andarium 1.3 artifacts
+        env:
+          PREBUILT: ${{ runner.temp }}/andarium-prebuilt
+        run: |
+          set -euo pipefail
+          mkdir -p "$PREBUILT" source/.build/kernel/artifacts
+          base="https://github.com/imxieyi/Kernarium/releases/download/andarium-1.3"
+          curl -fL --retry 5 "$base/android-6.18-arm64-4k-20261213-k61867r2-android-arm64.tar.gz" -o "$PREBUILT/kernel.tar.gz"
+          curl -fL --retry 5 "$base/lineage24-mainline6.18-4k-20261214-los24-r39.tar.gz" -o "$PREBUILT/android-release.tar.gz"
+          curl -fL --retry 5 "$base/lineage24-mainline6.18-4k-20261214-los24-r39-aot.tar.gz" -o "$PREBUILT/android-aot.tar.gz"
+          printf '%s  %s\n' 'd1f2a03df395d528777b5b27108cddfade53f17ffc939dbb902a1aac9a0b0eee' "$PREBUILT/kernel.tar.gz" | shasum -a 256 -c -
+          printf '%s  %s\n' 'a582da30c0959f20a898adb488bb3ec63cd4c6ead4516b1ee4e8b30dbd9e483d' "$PREBUILT/android-release.tar.gz" | shasum -a 256 -c -
+          printf '%s  %s\n' 'db2fe32e7d048d72fcbe4980aa557b2ada9e11ccc1563634557d0f972cd92c74' "$PREBUILT/android-aot.tar.gz" | shasum -a 256 -c -
+          tar -xzf "$PREBUILT/kernel.tar.gz" -C source/.build/kernel/artifacts
+          tar -xzf "$PREBUILT/android-release.tar.gz" -C "$PREBUILT"
+          tar -xzf "$PREBUILT/android-aot.tar.gz" -C "$PREBUILT"
+          python3 source/android/lineage-24/tools/install-release.py \
+            --source "$PREBUILT/lineage24-mainline6.18-4k-20261214-los24-r39" \
+            --aot-artifact "$PREBUILT/lineage24-mainline6.18-4k-20261214-los24-r39-aot"
+
+      - name: Prepare pinned dependency sources
+        working-directory: source
+        run: |
+          dependencies/prepare.sh --product apple-gpu-vulkan-experiment
+          dependencies/prepare.sh --product ios-network
+
+      - name: Build iOS dependency prefixes
+        working-directory: source
+        run: |
+          dependencies/build-apple-gpu.sh --platform ios --jobs 4
+          dependencies/build-ios-network.sh --platform ios --jobs 4
+
+      - name: Build Android runtime and package frameworks
+        working-directory: source
+        run: |
+          cmake --preset kernarium-ios-device-android
+          cmake --build --preset kernarium-ios-device-android --parallel 4
+          Kernarium/scripts/package-ios-frameworks.sh --runtimes android
+          python3 Andarium/scripts/stage-system-image.py
+
+      - name: Resolve Xcode packages
+        working-directory: source
+        run: |
+          xcodebuild -resolvePackageDependencies \
+            -project Andarium/Andarium.xcodeproj -scheme Andarium
+
+      - name: Archive unsigned app
+        working-directory: source
+        env:
+          ARCHIVE_PATH: ${{ runner.temp }}/RABOTEC-AppleDroid.xcarchive
+        run: |
+          xcodebuild archive \
+            -project Andarium/Andarium.xcodeproj \
+            -scheme Andarium \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$ARCHIVE_PATH" \
+            CODE_SIGNING_ALLOWED=NO \
+            INFOPLIST_KEY_CFBundleDisplayName="RABOTEC AppleDroid" \
+            PRODUCT_BUNDLE_IDENTIFIER=com.rabotec.appledroid \
+            CURRENT_PROJECT_VERSION=22
+          mkdir -p "${{ runner.temp }}/ipa/Payload"
+          ditto "$ARCHIVE_PATH/Products/Applications/Andarium.app" \
+            "${{ runner.temp }}/ipa/Payload/Andarium.app"
+          cd "${{ runner.temp }}/ipa"
+          /usr/bin/ditto -c -k --sequesterRsrc --keepParent Payload "${{ runner.temp }}/RABOTEC-AppleDroid-unsigned.ipa"
+          unzip -t "${{ runner.temp }}/RABOTEC-AppleDroid-unsigned.ipa"
+          shasum -a 256 "${{ runner.temp }}/RABOTEC-AppleDroid-unsigned.ipa"
+
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: RABOTEC-AppleDroid-unsigned-IPA
+          path: ${{ runner.temp }}/RABOTEC-AppleDroid-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
