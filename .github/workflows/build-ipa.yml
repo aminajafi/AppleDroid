@@ -91,8 +91,21 @@ jobs:
               r'\1"AppleDroid"',
               config,
           )
-          if membership_count < 2:
-              raise SystemExit(f"Expected app target-membership references, found {membership_count}")
+          if membership_count != 4:
+              raise SystemExit(f"Expected four app target memberships, found {membership_count}")
+          config, resource_count = re.subn(r'"Andarium/resources"', '"AppleDroid/resources"', config)
+          if resource_count != 10:
+              raise SystemExit(f"Expected ten app resource memberships, found {resource_count}")
+          config, embed_count = re.subn(
+              r'"Andarium/copy/Embed Frameworks"', '"AppleDroid/copy/Embed Frameworks"', config
+          )
+          if embed_count != 3:
+              raise SystemExit(f"Expected three app framework embed references, found {embed_count}")
+          config, product_ref_count = config.replace(
+              '"<PRODUCTS>/Andarium.app"', '"<PRODUCTS>/AppleDroid.app"'
+          ), config.count('"<PRODUCTS>/Andarium.app"')
+          if product_ref_count != 1:
+              raise SystemExit(f"Expected one app product reference, found {product_ref_count}")
           for old, new, expected in replacements:
               actual = config.count(old)
               if actual != expected:
@@ -119,61 +132,23 @@ jobs:
               Path("source/Andarium/Andarium/Shared/RabotecOnboarding.swift"),
           )
           PY
-          # Validate the Xcode project structure without depending on the optional
-          # xcprojformatter utility, which is not shipped on hosted Xcode runners.
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
-
-          project = Path("source/Andarium/Andarium.xcodeproj/project.xcproj")
-          text = project.read_text()
-          # The upstream Xcode 27 project is JSON5-like; validate balanced
-          # delimiters while ignoring quoted strings and comments.
-          stack = []
-          pairs = {")": "(", "]": "[", "}": "{"}
-          in_string = False
-          escaped = False
-          line_comment = False
-          block_comment = False
-          i = 0
-          while i < len(text):
-              ch = text[i]
-              nxt = text[i + 1] if i + 1 < len(text) else ""
-              if line_comment:
-                  if ch == "\\n": line_comment = False
-              elif block_comment:
-                  if ch == "*" and nxt == "/":
-                      block_comment = False
-                      i += 1
-              elif in_string:
-                  if escaped: escaped = False
-                  elif ch == "\\\\": escaped = True
-                  elif ch == '"': in_string = False
-              elif ch == "/" and nxt == "/":
-                  line_comment = True
-                  i += 1
-              elif ch == "/" and nxt == "*":
-                  block_comment = True
-                  i += 1
-              elif ch == '"':
-                  in_string = True
-              elif ch in "([{":
-                  stack.append((ch, i))
-              elif ch in ")]}":
-                  if not stack or stack[-1][0] != pairs[ch]:
-                      raise SystemExit(f"Unbalanced Xcode project delimiter {ch!r} at offset {i}")
-                  stack.pop()
-              i += 1
-          if in_string or block_comment or stack:
-              raise SystemExit(f"Xcode project structure is incomplete: string={in_string}, comment={block_comment}, stack={stack[-3:]}")
-          required = ['"name": "AppleDroid"', '"product": "Products/AppleDroid.app"', '"PRODUCT_BUNDLE_IDENTIFIER": "com.rabotec.appledroid"']
-          for token in required:
-              if token not in text:
-                  raise SystemExit(f"Missing migrated project identity: {token}")
-          print("Xcode project structural validation passed")
-          PY
           git -C source diff --check
           git -C source status --short
+
+      - name: Checkout Apple's Xcode project format tools
+        uses: actions/checkout@v4
+        with:
+          repository: apple/xcode-project-format
+          ref: 0a7242a207038472e4a36b29bffb135b94792410
+          path: formatter-source
+
+      - name: Validate and format Xcode project
+        run: |
+          swift build --package-path formatter-source --configuration release --product xcprojformatter
+          formatter="$GITHUB_WORKSPACE/formatter-source/.build/release/xcprojformatter"
+          "$formatter" --update source/Andarium/Andarium.xcodeproj
+          "$formatter" source/Andarium/Andarium.xcodeproj | diff -u source/Andarium/Andarium.xcodeproj/project.xcproj -
+          xcodebuild -list -project source/Andarium/Andarium.xcodeproj
 
       - name: Install build tools
         run: |
