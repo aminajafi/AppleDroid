@@ -77,6 +77,8 @@ jobs:
           config = project.read_text()
           replacements = [
               ('"name": "Andarium",', '"name": "AppleDroid",', 1),
+              ('"target-membership": [ "Andarium",', '"target-membership": [ "AppleDroid",', 2),
+              ('"target-membership": [ "Andarium", "AndariumPreview" ]', '"target-membership": [ "AppleDroid", "AndariumPreview" ]', 2),
               ('"product": "Products/Andarium.app",', '"product": "Products/AppleDroid.app",', 1),
               ('"test-host-target": "Andarium",', '"test-host-target": "AppleDroid",', 1),
               ('        "Andarium",', '        "AppleDroid",', 2),
@@ -111,6 +113,8 @@ jobs:
               Path("source/Andarium/Andarium/Shared/RabotecOnboarding.swift"),
           )
           PY
+          # Validate and normalize the Xcode 27 JSON project format before xcodebuild reads it.
+          xcrun xcprojformatter --update source/Andarium/Andarium.xcodeproj
           git -C source diff --check
           git -C source status --short
 
