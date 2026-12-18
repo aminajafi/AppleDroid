@@ -46,27 +46,27 @@ jobs:
           del lines[matches[0]]
           path.write_text("".join(lines))
           PY
-          # Apply the first RABOTEC AppleDroid product-branding layer.
+          # Apply the RABOTEC AppleDroid product layer against upstream formatting.
           python3 - <<'PY'
           from pathlib import Path
+          import re
+          import shutil
 
           app = Path("source/Andarium/Andarium/Shared/AndariumApp.swift")
           source = app.read_text()
-          old = """                case .home:
-                    HomeView(hints: entry.hints)"""
-          new = """                case .home:
-                    RabotecHomeGate(hints: entry.hints)"""
-          if source.count(old) != 1:
-              raise SystemExit(f"Expected exactly one RootView home entry, found {source.count(old)}")
-          app.write_text(source.replace(old, new, 1))
+          pattern = r"(case\\s+\\.home:\\s+)HomeView\\(hints:\\s*entry\\.hints\\)"
+          source, count = re.subn(pattern, r"\\1RabotecHomeGate(hints: entry.hints)", source)
+          if count != 1:
+              raise SystemExit(f"Expected one RootView home route, changed {count}")
+          app.write_text(source)
 
           home = Path("source/Andarium/Andarium/Shared/HomeView.swift")
           source = home.read_text()
-          old = '.navigationTitle("Andarium")'
-          if source.count(old) != 1:
-              raise SystemExit(f"Expected exactly one Home navigation title, found {source.count(old)}")
-          home.write_text(source.replace(old, '.navigationTitle("AppleDroid")', 1))
-          import shutil
+          source, count = re.subn(r'\\.navigationTitle\\("Andarium"\\)', '.navigationTitle("AppleDroid")', source)
+          if count != 1:
+              raise SystemExit(f"Expected one Home navigation title, changed {count}")
+          home.write_text(source)
+
           shutil.copyfile(
               Path("branding/RabotecOnboarding.swift"),
               Path("source/Andarium/Andarium/Shared/RabotecOnboarding.swift"),
