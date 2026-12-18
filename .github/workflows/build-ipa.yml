@@ -46,26 +46,31 @@ jobs:
           del lines[matches[0]]
           path.write_text("".join(lines))
           PY
-          # Apply the RABOTEC AppleDroid product layer against upstream formatting.
+          # Apply the RABOTEC AppleDroid product layer without relying on indentation.
           python3 - <<'PY'
           from pathlib import Path
-          import re
           import shutil
 
           app = Path("source/Andarium/Andarium/Shared/AndariumApp.swift")
           source = app.read_text()
-          pattern = r"(case\\s+\\.home:\\s+)HomeView\\(hints:\\s*entry\\.hints\\)"
-          source, count = re.subn(pattern, r"\\1RabotecHomeGate(hints: entry.hints)", source)
-          if count != 1:
-              raise SystemExit(f"Expected one RootView home route, changed {count}")
+          marker = "case .home:"
+          target = "HomeView(hints: entry.hints)"
+          if source.count(marker) != 1:
+              raise SystemExit(f"Expected one RootView home case, found {source.count(marker)}")
+          position = source.index(marker)
+          target_position = source.find(target, position)
+          next_case = source.find("case .", position + len(marker))
+          if target_position < 0 or (next_case >= 0 and target_position > next_case):
+              raise SystemExit("Could not locate HomeView call inside RootView home case")
+          source = source[:target_position] + "RabotecHomeGate(hints: entry.hints)" + source[target_position + len(target):]
           app.write_text(source)
 
           home = Path("source/Andarium/Andarium/Shared/HomeView.swift")
           source = home.read_text()
-          source, count = re.subn(r'\\.navigationTitle\\("Andarium"\\)', '.navigationTitle("AppleDroid")', source)
-          if count != 1:
-              raise SystemExit(f"Expected one Home navigation title, changed {count}")
-          home.write_text(source)
+          old_title = '.navigationTitle("Andarium")'
+          if source.count(old_title) != 1:
+              raise SystemExit(f"Expected one Home navigation title, found {source.count(old_title)}")
+          home.write_text(source.replace(old_title, '.navigationTitle("AppleDroid")', 1))
 
           shutil.copyfile(
               Path("branding/RabotecOnboarding.swift"),
