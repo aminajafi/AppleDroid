@@ -87,8 +87,8 @@ jobs:
               ('"TEST_TARGET_NAME": "Andarium",', '"TEST_TARGET_NAME": "AppleDroid",', 1),
           ]
           config, membership_count = re.subn(
-              r'("target-membership": \\[ )"Andarium"(?=[,\\]])',
-              r'\\1"AppleDroid"',
+              r'("target-membership": \[ )"Andarium"(?=[,\]])',
+              r'\1"AppleDroid"',
               config,
           )
           if membership_count != 4:
