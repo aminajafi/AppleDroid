@@ -77,8 +77,7 @@ jobs:
           config = project.read_text()
           replacements = [
               ('"name": "Andarium",', '"name": "AppleDroid",', 1),
-              ('"target-membership": [ "Andarium",', '"target-membership": [ "AppleDroid",', 2),
-              ('"target-membership": [ "Andarium", "AndariumPreview" ]', '"target-membership": [ "AppleDroid", "AndariumPreview" ]', 2),
+              ('"target-membership": [ "Andarium",', '"target-membership": [ "AppleDroid",', 4),
               ('"product": "Products/Andarium.app",', '"product": "Products/AppleDroid.app",', 1),
               ('"test-host-target": "Andarium",', '"test-host-target": "AppleDroid",', 1),
               ('        "Andarium",', '        "AppleDroid",', 2),
