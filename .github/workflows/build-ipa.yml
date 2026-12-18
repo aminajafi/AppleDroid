@@ -72,6 +72,40 @@ jobs:
               raise SystemExit(f"Expected one Home navigation title, found {source.count(old_title)}")
           home.write_text(source.replace(old_title, '.navigationTitle("AppleDroid")', 1))
 
+          # Give the Xcode app target, scheme and produced .app bundle an independent identity.
+          project = Path("source/Andarium/Andarium.xcodeproj/project.xcproj")
+          config = project.read_text()
+          replacements = [
+              ('"name": "Andarium",', '"name": "AppleDroid",', 1),
+              ('"product": "Products/Andarium.app",', '"product": "Products/AppleDroid.app",', 1),
+              ('"test-host-target": "Andarium",', '"test-host-target": "AppleDroid",', 1),
+              ('        "Andarium",', '        "AppleDroid",', 2),
+              ('"PRODUCT_BUNDLE_IDENTIFIER": "com.imxieyi.andarium$(BUNDLE_IDENTIFIER_SUFFIX)",', '"PRODUCT_BUNDLE_IDENTIFIER": "com.rabotec.appledroid",', 1),
+              ('"INFOPLIST_KEY_CFBundleDisplayName": "Andarium",', '"INFOPLIST_KEY_CFBundleDisplayName": "RABOTEC AppleDroid",', 1),
+              ('"TEST_HOST": "$(BUILT_PRODUCTS_DIR)/Andarium.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Andarium",', '"TEST_HOST": "$(BUILT_PRODUCTS_DIR)/AppleDroid.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/AppleDroid",', 1),
+              ('"TEST_TARGET_NAME": "Andarium",', '"TEST_TARGET_NAME": "AppleDroid",', 1),
+          ]
+          for old, new, expected in replacements:
+              actual = config.count(old)
+              if actual != expected:
+                  raise SystemExit(f"Project identity migration expected {expected} matches for {old!r}, found {actual}")
+              config = config.replace(old, new)
+          config = config.replace("Andarium uses ", "AppleDroid uses ")
+          project.write_text(config)
+
+          scheme_dir = Path("source/Andarium/Andarium.xcodeproj/xcshareddata/xcschemes")
+          scheme = scheme_dir / "Andarium.xcscheme"
+          scheme_text = scheme.read_text()
+          for old, new, expected in [
+              ('BuildableName = "Andarium.app"', 'BuildableName = "AppleDroid.app"', 2),
+              ('BlueprintName = "Andarium"', 'BlueprintName = "AppleDroid"', 2),
+          ]:
+              if scheme_text.count(old) != expected:
+                  raise SystemExit(f"Scheme migration expected {expected} matches for {old!r}")
+              scheme_text = scheme_text.replace(old, new)
+          (scheme_dir / "AppleDroid.xcscheme").write_text(scheme_text)
+          scheme.unlink()
+
           shutil.copyfile(
               Path("branding/RabotecOnboarding.swift"),
               Path("source/Andarium/Andarium/Shared/RabotecOnboarding.swift"),
@@ -146,7 +180,7 @@ jobs:
         working-directory: source
         run: |
           xcodebuild -resolvePackageDependencies \
-            -project Andarium/Andarium.xcodeproj -scheme Andarium
+            -project Andarium/Andarium.xcodeproj -scheme AppleDroid
 
       - name: Archive unsigned app
         working-directory: source
@@ -155,7 +189,7 @@ jobs:
         run: |
           xcodebuild archive \
             -project Andarium/Andarium.xcodeproj \
-            -scheme Andarium \
+            -scheme AppleDroid \
             -destination 'generic/platform=iOS' \
             -archivePath "$ARCHIVE_PATH" \
             CODE_SIGNING_ALLOWED=NO \
@@ -163,8 +197,8 @@ jobs:
             PRODUCT_BUNDLE_IDENTIFIER=com.rabotec.appledroid \
             CURRENT_PROJECT_VERSION=22
           mkdir -p "${{ runner.temp }}/ipa/Payload"
-          ditto "$ARCHIVE_PATH/Products/Applications/Andarium.app" \
-            "${{ runner.temp }}/ipa/Payload/Andarium.app"
+          ditto "$ARCHIVE_PATH/Products/Applications/AppleDroid.app" \
+            "${{ runner.temp }}/ipa/Payload/AppleDroid.app"
           cd "${{ runner.temp }}/ipa"
           /usr/bin/ditto -c -k --sequesterRsrc --keepParent Payload "${{ runner.temp }}/RABOTEC-AppleDroid-unsigned.ipa"
           unzip -t "${{ runner.temp }}/RABOTEC-AppleDroid-unsigned.ipa"
