@@ -32,7 +32,7 @@ private struct RabotecOnboardingView: View {
                     }
                     VStack(spacing: 10) {
                         Text("A new way to run Android on iPhone").font(.title3.weight(.bold)).multilineTextAlignment(.center)
-                        Text("Choose and manage a guest operating environment on your iPhone. The app keeps its core lightweight while system images and additional environments can be introduced separately as the platform evolves.")
+                        Text("Run Android in a dedicated guest environment on your iPhone. More environments will become available in future releases.")
                             .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
                             .fixedSize(horizontal: false, vertical: true)
                     }.padding(.horizontal, 22)
@@ -40,9 +40,9 @@ private struct RabotecOnboardingView: View {
                         Text("CHOOSE YOUR ENVIRONMENT").font(.caption.weight(.bold)).tracking(1.2)
                             .foregroundStyle(.secondary).padding(.leading, 5)
                         OSChoiceCard(symbol: "cpu", title: "Android LineageOS", detail: "Android guest environment", status: "IN CURRENT BUILD", available: true)
-                        OSChoiceCard(symbol: "shield.lefthalf.filled", title: "Kali NetHunter + RootFS", detail: "Rooted Android with Kali tools", status: "NOT INTEGRATED YET", available: false)
-                        OSChoiceCard(symbol: "terminal", title: "Debian", detail: "Linux guest environment", status: "COMING SOON", available: false)
-                        OSChoiceCard(symbol: "terminal.fill", title: "Ubuntu", detail: "Linux guest environment", status: "COMING SOON", available: false)
+                        OSChoiceCard(symbol: "shield.lefthalf.filled", title: "Kali NetHunter + RootFS", detail: "Rooted Android with Kali tools", status: "NOT AVAILABLE", available: false)
+                        OSChoiceCard(symbol: "terminal", title: "Debian", detail: "Linux guest environment", status: "PLANNED", available: false)
+                        OSChoiceCard(symbol: "terminal.fill", title: "Ubuntu", detail: "Linux guest environment", status: "PLANNED", available: false)
                     }.padding(.horizontal, 20)
                     Label("For smoother performance, run one guest operating system at a time. Installed environments can be managed separately.",
                           systemImage: "speedometer").font(.footnote).foregroundStyle(.secondary)

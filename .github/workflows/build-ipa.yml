@@ -46,6 +46,25 @@ jobs:
           del lines[matches[0]]
           path.write_text("".join(lines))
           PY
+          # Replace the upstream OS name in Android Setup Wizard resources before image staging.
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("source/android/lineage-24/overlay/overlay/packages/apps/SetupWizard/app/src/main/res/values/strings.xml")
+          content = path.read_text()
+          replacements = [
+              ('<string name="os_name">Andarium</string>', '<string name="os_name">AppleDroid</string>'),
+              ('<string name="setup_services">Andarium features</string>', '<string name="setup_services">AppleDroid features</string>'),
+              ('Updates Andarium Recovery', 'Updates AppleDroid Recovery'),
+              ('Update Andarium Recovery', 'Update AppleDroid Recovery'),
+          ]
+          for old, new in replacements:
+              count = content.count(old)
+              if count != 1:
+                  raise SystemExit(f"Expected one Android branding occurrence for {old!r}, found {count}")
+              content = content.replace(old, new, 1)
+          path.write_text(content)
+          PY
+
           # Apply the RABOTEC AppleDroid product layer without relying on indentation.
           python3 - <<'PY'
           from pathlib import Path
