@@ -237,8 +237,25 @@ jobs:
             "${{ runner.temp }}/ipa/Payload/AppleDroid.app"
           cd "${{ runner.temp }}/ipa"
           /usr/bin/ditto -c -k --sequesterRsrc --keepParent Payload "${{ runner.temp }}/RABOTEC-AppleDroid-unsigned.ipa"
-          unzip -t "${{ runner.temp }}/RABOTEC-AppleDroid-unsigned.ipa"
-          shasum -a 256 "${{ runner.temp }}/RABOTEC-AppleDroid-unsigned.ipa"
+          IPA="${{ runner.temp }}/RABOTEC-AppleDroid-unsigned.ipa"
+          unzip -t "$IPA"
+          VERIFY_DIR="${{ runner.temp }}/ipa-verify"
+          mkdir -p "$VERIFY_DIR"
+          ditto -x -k "$IPA" "$VERIFY_DIR"
+          APP="$VERIFY_DIR/Payload/AppleDroid.app"
+          PLIST="$APP/Info.plist"
+          test -d "$APP"
+          test -f "$PLIST"
+          BUNDLE_ID=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$PLIST")
+          DISPLAY_NAME=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$PLIST")
+          EXECUTABLE=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$PLIST")
+          test "$BUNDLE_ID" = "com.rabotec.appledroid"
+          test "$DISPLAY_NAME" = "RABOTEC AppleDroid"
+          test -x "$APP/$EXECUTABLE"
+          echo "Verified bundle: $BUNDLE_ID"
+          echo "Verified display name: $DISPLAY_NAME"
+          echo "Verified executable: $EXECUTABLE"
+          shasum -a 256 "$IPA"
 
       - name: Upload unsigned IPA
         uses: actions/upload-artifact@v4
