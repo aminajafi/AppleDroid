@@ -247,7 +247,8 @@ jobs:
             -archivePath "$ARCHIVE_PATH" \
             APP_ICON_NAME=RabotecAppIcon \
             CODE_SIGNING_ALLOWED=NO \
-            INFOPLIST_KEY_CFBundleDisplayName="RABOTEC AppleDroid" \
+            INFOPLIST_KEY_CFBundleDisplayName=AppleDroid \
+            INFOPLIST_KEY_CFBundleName=AppleDroid \
             PRODUCT_BUNDLE_IDENTIFIER=com.rabotec.appledroid \
             CURRENT_PROJECT_VERSION=22
           mkdir -p "${{ runner.temp }}/ipa/Payload"
