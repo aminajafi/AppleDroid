@@ -131,6 +131,22 @@ jobs:
               Path("branding/RabotecOnboarding.swift"),
               Path("source/Andarium/Andarium/Shared/RabotecOnboarding.swift"),
           )
+          assets = Path("source/Andarium/Andarium/Shared/Assets.xcassets")
+          assets.mkdir(parents=True, exist_ok=True)
+          for name in ("RabotecBrandLogo", "RabotecBrandMarkMono"):
+              image_set = assets / f"{name}.imageset"
+              image_set.mkdir(parents=True, exist_ok=True)
+              shutil.copyfile(Path("branding") / f"{name}.svg", image_set / f"{name}.svg")
+              (image_set / "Contents.json").write_text(
+                  '{"images":[{"filename":"' + name + '.svg","idiom":"universal"}],"info":{"author":"xcode","version":1}}\\n'
+              )
+          icon_set = assets / "RabotecAppIcon.appiconset"
+          icon_set.mkdir(parents=True, exist_ok=True)
+          shutil.copyfile(Path("branding/RabotecAppIcon.svg"), icon_set / "RabotecAppIcon.svg")
+          (icon_set / "Contents.json").write_text(
+              '{"images":[{"filename":"RabotecAppIcon.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"author":"xcode","version":1}}\\n'
+          )
+
           PY
           git -C source diff --check
           git -C source status --short
@@ -152,7 +168,7 @@ jobs:
 
       - name: Install build tools
         run: |
-          brew install cmake ninja meson pkg-config autoconf automake gettext libtool gperf groff python@3.12
+          brew install cmake ninja meson pkg-config autoconf automake gettext libtool gperf groff python@3.12 librsvg
           echo "$(brew --prefix python@3.12)/bin" >> "$GITHUB_PATH"
           echo "$(brew --prefix gettext)/bin" >> "$GITHUB_PATH"
           brew link --force gettext
@@ -223,11 +239,13 @@ jobs:
         env:
           ARCHIVE_PATH: ${{ runner.temp }}/RABOTEC-AppleDroid.xcarchive
         run: |
+          rsvg-convert -w 1024 -h 1024 Andarium/Andarium/Shared/Assets.xcassets/RabotecAppIcon.appiconset/RabotecAppIcon.svg -o Andarium/Andarium/Shared/Assets.xcassets/RabotecAppIcon.appiconset/RabotecAppIcon.png
           xcodebuild archive \
             -project Andarium/Andarium.xcodeproj \
             -scheme AppleDroid \
             -destination 'generic/platform=iOS' \
             -archivePath "$ARCHIVE_PATH" \
+            APP_ICON_NAME=RabotecAppIcon \
             CODE_SIGNING_ALLOWED=NO \
             INFOPLIST_KEY_CFBundleDisplayName="RABOTEC AppleDroid" \
             PRODUCT_BUNDLE_IDENTIFIER=com.rabotec.appledroid \
