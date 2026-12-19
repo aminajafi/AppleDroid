@@ -42,7 +42,7 @@ private struct RabotecOnboardingView: View {
                         OSChoiceCard(symbol: "cpu", title: "Android LineageOS", detail: "Android guest environment", status: "IN CURRENT BUILD", available: true)
                         OSChoiceCard(symbol: "shield.lefthalf.filled", title: "Kali NetHunter + RootFS", detail: "Rooted Android with Kali tools", status: "NOT AVAILABLE", available: false)
                         OSChoiceCard(symbol: "terminal", title: "Debian", detail: "Linux guest environment", status: "PLANNED", available: false)
-                        OSChoiceCard(symbol: "terminal.fill", title: "Ubuntu", detail: "Linux guest environment", status: "COMING SOON", available: false)
+                        OSChoiceCard(symbol: "terminal.fill", title: "Ubuntu", detail: "Linux guest environment", status: "PLANNED", available: false)
                     }.padding(.horizontal, 20)
                     Label("For smoother performance, run one guest operating system at a time. Installed environments can be managed separately.",
                           systemImage: "speedometer").font(.footnote).foregroundStyle(.secondary)
