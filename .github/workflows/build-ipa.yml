@@ -138,13 +138,13 @@ jobs:
               image_set.mkdir(parents=True, exist_ok=True)
               shutil.copyfile(Path("branding") / f"{name}.svg", image_set / f"{name}.svg")
               (image_set / "Contents.json").write_text(
-                  '{"images":[{"filename":"' + name + '.svg","idiom":"universal"}],"info":{"author":"xcode","version":1}}\\n'
+                  '{"images":[{"filename":"' + name + '.svg","idiom":"universal"}],"info":{"author":"xcode","version":1}}\n'
               )
           icon_set = assets / "RabotecAppIcon.appiconset"
           icon_set.mkdir(parents=True, exist_ok=True)
           shutil.copyfile(Path("branding/RabotecAppIcon.svg"), icon_set / "RabotecAppIcon.svg")
           (icon_set / "Contents.json").write_text(
-              '{"images":[{"filename":"RabotecAppIcon.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"author":"xcode","version":1}}\\n'
+              '{"images":[{"filename":"RabotecAppIcon.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"author":"xcode","version":1}}\n'
           )
 
           PY
