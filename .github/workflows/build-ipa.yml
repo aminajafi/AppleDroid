@@ -131,6 +131,30 @@ jobs:
               Path("branding/RabotecOnboarding.swift"),
               Path("source/Andarium/Andarium/Shared/RabotecOnboarding.swift"),
           )
+
+          # Replace the upstream product name only in user-visible Swift string
+          # literals and localization catalogs. Keep module, target, and runtime
+          # identifiers intact so the upstream build graph remains valid.
+          import re
+          app_sources = Path("source/Andarium/Andarium")
+          literal = re.compile(r'"(?:\\.|[^"\\])*"')
+          for swift in app_sources.rglob("*.swift"):
+              original = swift.read_text()
+              updated = literal.sub(
+                  lambda match: match.group(0).replace("Andarium", "AppleDroid"),
+                  original,
+              )
+              if updated != original:
+                  swift.write_text(updated)
+
+          localization = Path("source/Andarium/Localization")
+          if localization.exists():
+              for catalog in localization.rglob("*.xcstrings"):
+                  original = catalog.read_text()
+                  updated = original.replace("Andarium", "AppleDroid").replace("andarium", "AppleDroid")
+                  if updated != original:
+                      catalog.write_text(updated)
+
           assets = Path("source/Andarium/Andarium/Shared/Assets.xcassets")
           assets.mkdir(parents=True, exist_ok=True)
           for name in ("RabotecBrandLogo", "RabotecBrandMarkMono"):
@@ -267,12 +291,15 @@ jobs:
           test -f "$PLIST"
           BUNDLE_ID=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$PLIST")
           DISPLAY_NAME=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$PLIST")
+          BUNDLE_NAME=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleName' "$PLIST")
           EXECUTABLE=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$PLIST")
           test "$BUNDLE_ID" = "com.rabotec.appledroid"
-          test "$DISPLAY_NAME" = "RABOTEC AppleDroid"
+          test "$DISPLAY_NAME" = "AppleDroid"
+          test "$BUNDLE_NAME" = "AppleDroid"
           test -x "$APP/$EXECUTABLE"
           echo "Verified bundle: $BUNDLE_ID"
           echo "Verified display name: $DISPLAY_NAME"
+          echo "Verified bundle name: $BUNDLE_NAME"
           echo "Verified executable: $EXECUTABLE"
           shasum -a 256 "$IPA"
 
