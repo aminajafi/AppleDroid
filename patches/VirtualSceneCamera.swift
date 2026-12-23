@@ -284,16 +284,19 @@ private struct ScenePreview: UIViewRepresentable {
                     kCVPixelBufferCGImageCompatibilityKey as String: true,
                     kCVPixelBufferCGBitmapContextCompatibilityKey as String: true
                 ]
-                CVPixelBufferCreate(kCFAllocatorDefault, width, height,
-                                    kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
-                                    attributes as CFDictionary, &pixelBuffer)
+                let status = CVPixelBufferCreate(kCFAllocatorDefault, width, height,
+                                                  kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
+                                                  attributes as CFDictionary, &pixelBuffer)
+                guard status == kCVReturnSuccess else { return }
             }
             guard let pixelBuffer else { return }
             let image = view.snapshot()
-            let ciImage = CIImage(image: image).transformed(
+            guard image.size.width > 0, image.size.height > 0,
+                  let sourceImage = CIImage(image: image) else { return }
+            let ciImage = sourceImage.transformed(
                 by: CGAffineTransform(scaleX: CGFloat(width) / image.size.width,
                                       y: CGFloat(height) / image.size.height))
-            CVPixelBufferLockBaseAddress(pixelBuffer, [])
+            guard CVPixelBufferLockBaseAddress(pixelBuffer, []) == kCVReturnSuccess else { return }
             defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, []) }
             ciContext.render(ciImage, to: pixelBuffer,
                              bounds: CGRect(x: 0, y: 0, width: width, height: height),
