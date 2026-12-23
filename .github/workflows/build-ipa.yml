@@ -211,34 +211,74 @@ jobs:
                   raise SystemExit("Expected one synthetic_camera.hpp include")
               source = source.replace(needle, needle + '\n' + include, 1)
           marker = '        delegate_.cameraFrame(camera, std::move(frame));'
-          injected = '''        // Prefer the live SceneKit frame when the virtual-scene mailbox has
-        // a frame of exactly the guest-requested size. The copied planes own
-        // their storage for the complete CameraFrame lifetime.
+          injected = '''        // Scale the editor's 1280x720 NV12 scene to the guest's negotiated
+        // stream size. A guest may request 640x480, 1280x720 or 1920x1080;
+        // the scene must remain the source at every supported size.
         {
-            std::vector<std::uint8_t> luma(std::size_t(frame.width) * frame.height);
-            std::vector<std::uint8_t> chroma(std::size_t(frame.width) * (frame.height / 2));
-            std::size_t yStride = 0, uvStride = 0;
-            std::uint32_t width = 0, height = 0;
+            constexpr std::uint32_t sceneWidth = 1280;
+            constexpr std::uint32_t sceneHeight = 720;
+            static thread_local std::vector<std::uint8_t> sceneY(
+                std::size_t(sceneWidth) * sceneHeight);
+            static thread_local std::vector<std::uint8_t> sceneUV(
+                std::size_t(sceneWidth) * (sceneHeight / 2));
+            std::size_t sceneYStride = 0, sceneUVStride = 0;
+            std::uint32_t publishedWidth = 0, publishedHeight = 0;
             std::uint64_t timestamp = 0, sequence = 0;
-            if (kernarium_virtual_scene_copy_latest_nv12(
-                    luma.data(), luma.size(), &yStride,
-                    chroma.data(), chroma.size(), &uvStride,
-                    &width, &height, &timestamp, &sequence) == 0 &&
-                width == frame.width && height == frame.height &&
-                yStride == width && uvStride == width) {
-                struct SceneFrameStorage {
-                    std::vector<std::uint8_t> y;
-                    std::vector<std::uint8_t> uv;
-                };
-                auto storage = std::make_shared<SceneFrameStorage>();
-                storage->y = std::move(luma);
-                storage->uv = std::move(chroma);
-                frame.luma = storage->y;
-                frame.chroma = storage->uv;
-                frame.lumaStride = yStride;
-                frame.chromaStride = uvStride;
-                frame.owner = storage;
-                if (timestamp != 0) frame.timestampNanoseconds = timestamp;
+            const int copied = kernarium_virtual_scene_copy_latest_nv12(
+                sceneY.data(), sceneY.size(), &sceneYStride,
+                sceneUV.data(), sceneUV.size(), &sceneUVStride,
+                &publishedWidth, &publishedHeight, &timestamp, &sequence);
+
+            struct SceneFrameStorage {
+                std::vector<std::uint8_t> y;
+                std::vector<std::uint8_t> uv;
+            };
+            struct SceneFramePool {
+                std::mutex mutex;
+                std::vector<std::shared_ptr<SceneFrameStorage>> slots;
+                std::shared_ptr<SceneFrameStorage> acquire(std::size_t yBytes, std::size_t uvBytes) {
+                    std::lock_guard lock(mutex);
+                    for (const auto& slot : slots) {
+                        if (slot.use_count() == 1 && slot->y.size() == yBytes &&
+                            slot->uv.size() == uvBytes) return slot;
+                    }
+                    if (slots.size() >= 4) return {};
+                    auto slot = std::make_shared<SceneFrameStorage>();
+                    slot->y.resize(yBytes);
+                    slot->uv.resize(uvBytes);
+                    slots.push_back(slot);
+                    return slot;
+                }
+            };
+            static SceneFramePool scenePool;
+
+            if (copied == 0 && publishedWidth == sceneWidth && publishedHeight == sceneHeight &&
+                frame.width >= 2 && frame.height >= 2 &&
+                (frame.width & 1u) == 0 && (frame.height & 1u) == 0) {
+                const auto yBytes = std::size_t(frame.width) * frame.height;
+                const auto uvBytes = std::size_t(frame.width) * (frame.height / 2);
+                auto storage = scenePool.acquire(yBytes, uvBytes);
+                if (storage) {
+                    const uml::platform::Nv12Source sceneSource {
+                        sceneY.data(), sceneYStride, sceneUV.data(), sceneUVStride,
+                        publishedWidth, publishedHeight, nullptr
+                    };
+                    const uml::platform::Nv12Target guestTarget {
+                        storage->y.data(), frame.width, storage->uv.data(), frame.width,
+                        frame.width, frame.height
+                    };
+                    static thread_local auto transformer = uml::platform::makePortableNv12Transformer();
+                    const auto crop = uml::platform::centredCrop(
+                        publishedWidth, publishedHeight, frame.width, frame.height);
+                    if (transformer && transformer->transform(sceneSource, crop, 0, guestTarget)) {
+                        frame.luma = storage->y;
+                        frame.chroma = storage->uv;
+                        frame.lumaStride = frame.width;
+                        frame.chromaStride = frame.width;
+                        frame.owner = storage;
+                        if (timestamp != 0) frame.timestampNanoseconds = timestamp;
+                    }
+                }
             }
         }
         delegate_.cameraFrame(camera, std::move(frame));'''
