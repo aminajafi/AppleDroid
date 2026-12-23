@@ -48,6 +48,33 @@ The runtime chooses its camera source at runtime startup through `KERNARIUM_CAME
 7. **UI/control bridge:** expose scene load/save, poster transforms, camera pose, and lifecycle through a narrow API. Do not make the SwiftUI view own native camera session lifetime.
 8. **Validation:** compile the native and Swift targets, then verify camera enumeration, stream start/stop, sustained frame delivery, still capture, rotation, and guest Camera2 behavior. No IPA packaging is part of this source-only work.
 
+## Native integration work — first implementation pass
+
+The upstream `andarium-1.3` source was re-opened and the camera contract was checked directly.
+
+### Confirmed runtime facts
+
+- `Kernarium/Runtime/KernariumRuntime.mm` calls `chooseCameraSource()` while composing the guest camera presentation.
+- `Kernarium/Runtime/KernariumCamera.hpp` currently parses `host`, `host:back`, and `synthetic[:phone|tablet|laptop]`; an unknown value deliberately gives the guest no cameras.
+- `darwin/device/camera/camera_source.cpp` is the source-factory boundary. Its CMake target links `UML::AppleCamera` and `UML::SyntheticCamera`.
+- `uml::platform::Camera` requires stable camera discovery, concurrent sets, a monotonic clock, an NV12 transformer, and a session factory. A source is not usable by the guest merely because it can render pixels.
+- `CameraSession` must implement start/stop video, settings, still capture, anchor negotiation, and orderly stop. The delegate receives NV12 frames and still results asynchronously.
+
+### Implementation decision
+
+Do not reuse the existing synthetic chart backend as the production virtual-scene camera: it is explicitly a deterministic test camera. The virtual scene needs its own source and session implementation, with a renderer-owned frame pool and an explicit bridge from the iOS scene renderer.
+
+The first native milestone is therefore split into two independently reviewable parts:
+
+1. **Frame producer and ownership:** a bounded, reusable NV12 frame pool; monotonic timestamps; no per-frame heap allocation; and a still-image path that returns a complete JPEG at the requested size.
+2. **Runtime camera source:** a dedicated source choice (separate from `synthetic`) that exposes one virtual back camera and opens the frame producer through the normal `CameraSessionDelegate` contract.
+
+The Swift scene editor must send scene/pose updates through a narrow bridge. The native camera session, not the SwiftUI view, owns stream lifetime. Source selection must be passed before camera discovery; changing process environment after startup is not an acceptable control path.
+
+### Safety boundary
+
+No upstream source file is modified in this pass. The AppleDroid repository contains the patch overlay and workflow, while the actual Kernarium implementation is checked out from the upstream tag during packaging. The next code change must therefore be represented as a deterministic patch against that exact upstream source and wired into the existing overlay workflow. This avoids adding orphaned files that never enter the compiled project.
+
 ## Current milestone status
 
 - SceneKit editor UI: present in this branch, with yaw-relative WASD movement, Q/E rotation, and image placement on the front/back/left/right walls.
