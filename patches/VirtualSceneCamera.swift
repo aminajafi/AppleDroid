@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 import PhotosUI
+import CoreImage
+import CoreVideo
+import QuartzCore
 import SceneKit
 import simd
 import SwiftUI
@@ -222,11 +225,20 @@ private enum PlacementSurface: String, CaseIterable, Identifiable {
     }
 }
 
+@_silgen_name("kernarium_virtual_scene_publish_nv12")
+private func publishVirtualSceneNV12(
+    _ luma: UnsafePointer<UInt8>, _ lumaStride: Int,
+    _ chroma: UnsafePointer<UInt8>, _ chromaStride: Int,
+    _ width: UInt32, _ height: UInt32, _ timestamp: UInt64
+) -> Int32
+
 private struct ScenePreview: UIViewRepresentable {
     let scene: SCNScene
     let cameraPosition: SIMD3<Float>
     let yaw: Float
     let pitch: Float
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> SCNView {
         let view = SCNView()
@@ -236,6 +248,7 @@ private struct ScenePreview: UIViewRepresentable {
         view.autoenablesDefaultLighting = true
         view.antialiasingMode = .multisampling4X
         view.backgroundColor = .black
+        context.coordinator.attach(view)
         return view
     }
 
@@ -243,5 +256,54 @@ private struct ScenePreview: UIViewRepresentable {
         guard let camera = scene.rootNode.childNode(withName: "virtual-camera", recursively: true) else { return }
         camera.position = SCNVector3(cameraPosition.x, cameraPosition.y, cameraPosition.z)
         camera.eulerAngles = SCNVector3(pitch, yaw, 0)
+    }
+
+    final class Coordinator: NSObject {
+        private weak var view: SCNView?
+        private var displayLink: CADisplayLink?
+        private let ciContext = CIContext(options: [.cacheIntermediates: false])
+        private var pixelBuffer: CVPixelBuffer?
+
+        func attach(_ view: SCNView) {
+            self.view = view
+            let link = CADisplayLink(target: self, selector: #selector(publishFrame))
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30)
+            link.add(to: .main, forMode: .common)
+            displayLink = link
+        }
+
+        deinit { displayLink?.invalidate() }
+
+        @objc private func publishFrame() {
+            guard let view, view.window != nil else { return }
+            let width = 1280
+            let height = 720
+            if pixelBuffer == nil {
+                let attributes: [String: Any] = [
+                    kCVPixelBufferIOSurfacePropertiesKey as String: [:],
+                    kCVPixelBufferCGImageCompatibilityKey as String: true,
+                    kCVPixelBufferCGBitmapContextCompatibilityKey as String: true
+                ]
+                CVPixelBufferCreate(kCFAllocatorDefault, width, height,
+                                    kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
+                                    attributes as CFDictionary, &pixelBuffer)
+            }
+            guard let pixelBuffer else { return }
+            let image = view.snapshot()
+            let ciImage = CIImage(image: image).transformed(
+                by: CGAffineTransform(scaleX: CGFloat(width) / image.size.width,
+                                      y: CGFloat(height) / image.size.height))
+            CVPixelBufferLockBaseAddress(pixelBuffer, [])
+            defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, []) }
+            ciContext.render(ciImage, to: pixelBuffer,
+                             bounds: CGRect(x: 0, y: 0, width: width, height: height),
+                             colorSpace: CGColorSpaceCreateDeviceRGB())
+            guard let y = CVPixelBufferGetBaseAddressOfPlane(pixelBuffer, 0),
+                  let uv = CVPixelBufferGetBaseAddressOfPlane(pixelBuffer, 1) else { return }
+            _ = publishVirtualSceneNV12(
+                y.assumingMemoryBound(to: UInt8.self), CVPixelBufferGetBytesPerRowOfPlane(pixelBuffer, 0),
+                uv.assumingMemoryBound(to: UInt8.self), CVPixelBufferGetBytesPerRowOfPlane(pixelBuffer, 1),
+                UInt32(width), UInt32(height), DispatchTime.now().uptimeNanoseconds)
+        }
     }
 }
