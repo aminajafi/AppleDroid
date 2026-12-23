@@ -337,7 +337,7 @@ jobs:
               raise SystemExit("Expected one runtime entry point for camera source selection")
           source = source.replace(needle, replacement, 1)
           if "import Darwin" not in source:
-              source = source.replace("import AndariumCore", "import Darwin\\nimport AndariumCore", 1)
+              source = source.replace("import AndariumCore", "import Darwin\nimport AndariumCore", 1)
           path.write_text(source)
           PY
           python3 - <<'PY'
@@ -346,7 +346,7 @@ jobs:
           source = path.read_text()
           source = source.replace(
               "    @Environment(\\.dismiss) private var dismiss",
-              "    @Environment(\\.dismiss) private var dismiss\\n    @AppStorage(\"rabotec.virtualSceneCamera.enabled\") private var virtualCameraEnabled = false",
+              "    @Environment(\\.dismiss) private var dismiss\n    @AppStorage(\"rabotec.virtualSceneCamera.enabled\") private var virtualCameraEnabled = false",
               1
           )
           source = source.replace(
