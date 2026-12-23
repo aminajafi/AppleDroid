@@ -5,6 +5,10 @@ on:
   push:
     branches:
       - main
+      - feature/virtual-scene-camera
+  pull_request:
+    branches:
+      - main
 
 permissions:
   contents: read
