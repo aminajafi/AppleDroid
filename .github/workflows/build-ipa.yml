@@ -120,6 +120,8 @@ jobs:
               ('"PRODUCT_BUNDLE_IDENTIFIER": "com.imxieyi.AndariumPreviewUITests",', '"PRODUCT_BUNDLE_IDENTIFIER": "com.rabotec.appledroid.preview.uitests",', 1),
               ('"product-name": "AndariumCore",', '"product-name": "AppleDroidCore",', 3),
               ('"product-name": "AndariumCoreTestSupport",', '"product-name": "AppleDroidCoreTestSupport",', 2),
+              ('"APP_ICON_NAME": "DuskJade",', '"APP_ICON_NAME": "RabotecAppIcon",', 1),
+              ('"ASSETCATALOG_COMPILER_APPICON_NAME": "DuskJade",', '"ASSETCATALOG_COMPILER_APPICON_NAME": "RabotecAppIcon",', 1),
           ]
           config, membership_count = re.subn(
               r'("target-membership"\s*:\s*\[\s*)"Andarium"',
@@ -167,6 +169,19 @@ jobs:
               config = re.sub(rf'(^\s*)"{target_old}",', rf'\1"{target_new}",', config, flags=re.MULTILINE)
           config = config.replace("Andarium uses ", "AppleDroid uses ")
           project.write_text(config)
+
+          base_xcconfig = Path("source/Andarium/Config/Andarium.xcconfig")
+          base_xcconfig.write_text(
+              base_xcconfig.read_text().replace(
+                  "APP_ICON_NAME = DuskJade",
+                  "APP_ICON_NAME = RabotecAppIcon\nAPP_ICON_ABSENT_RabotecAppIcon = DuskJade.icon DuskEmber.icon",
+                  1,
+              )
+          )
+          alt_xcconfig = Path("source/Andarium/Config/AltStore.xcconfig")
+          alt_xcconfig.write_text(
+              alt_xcconfig.read_text().replace("APP_ICON_NAME = DuskEmber", "APP_ICON_NAME = RabotecAppIcon", 1)
+          )
 
           scheme_dir = Path("source/Andarium/Andarium.xcodeproj/xcshareddata/xcschemes")
           for old_name, new_name in [
