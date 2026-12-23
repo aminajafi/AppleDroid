@@ -228,6 +228,9 @@ jobs:
                 sceneY.data(), sceneY.size(), &sceneYStride,
                 sceneUV.data(), sceneUV.size(), &sceneUVStride,
                 &publishedWidth, &publishedHeight, &timestamp, &sequence);
+            // Do not emit the same SceneKit snapshot more than once. Repeating an
+            // old timestamp as a fresh camera frame breaks frame pacing semantics.
+            static thread_local std::uint64_t lastSceneSequence = 0;
 
             struct SceneFrameStorage {
                 std::vector<std::uint8_t> y;
@@ -252,7 +255,8 @@ jobs:
             };
             static SceneFramePool scenePool;
 
-            if (copied == 0 && publishedWidth == sceneWidth && publishedHeight == sceneHeight &&
+            if (copied == 0 && sequence > lastSceneSequence &&
+                publishedWidth == sceneWidth && publishedHeight == sceneHeight &&
                 frame.width >= 2 && frame.height >= 2 &&
                 (frame.width & 1u) == 0 && (frame.height & 1u) == 0) {
                 const auto yBytes = std::size_t(frame.width) * frame.height;
@@ -278,6 +282,7 @@ jobs:
                         frame.owner = storage;
                         frame.exposure = {};
                         if (timestamp != 0) frame.timestampNanoseconds = timestamp;
+                        lastSceneSequence = sequence;
                         sceneFrameReady = true;
                     }
                 }
