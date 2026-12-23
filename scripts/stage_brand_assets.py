@@ -37,6 +37,10 @@ def write_json(path: Path, value: dict) -> None:
 
 
 def stage(branding: Path, assets: Path) -> list[str]:
+    legacy_svg = [branding / f"{name}.svg" for name in ASSETS]
+    present_legacy = [str(path) for path in legacy_svg if path.exists()]
+    if present_legacy:
+        raise ValueError("Superseded SVG brand sources must not remain: " + ", ".join(present_legacy))
     staged: list[str] = []
     for name, (filename, kind) in ASSETS.items():
         source = branding / filename
