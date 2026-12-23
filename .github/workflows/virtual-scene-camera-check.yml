@@ -7,6 +7,7 @@ on:
       - "tests/virtual_scene_frame_bridge_test.cpp"
       - ".github/workflows/virtual-scene-camera-check.yml"
       - "docs/virtual-scene-camera-port.md"
+      - ".github/workflows/build-ipa.yml"
   push:
     branches:
       - feature/virtual-scene-camera
@@ -15,6 +16,7 @@ on:
       - "tests/virtual_scene_frame_bridge_test.cpp"
       - ".github/workflows/virtual-scene-camera-check.yml"
       - "docs/virtual-scene-camera-port.md"
+      - ".github/workflows/build-ipa.yml"
 
 permissions:
   contents: read
