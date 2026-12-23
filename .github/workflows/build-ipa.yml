@@ -371,10 +371,10 @@ jobs:
           replace_once(
               "source/darwin/device/camera/camera_source.cpp",
               """    case SyntheticProfile::phoneTurnedFront:
-          options.profile = uml::platform::SyntheticCameraProfile::phone;
-          options.frontPresentedAt90 = true;
-          break;
-          }""",
+        options.profile = uml::platform::SyntheticCameraProfile::phone;
+        options.frontPresentedAt90 = true;
+        break;
+    }""",
               """    case SyntheticProfile::phoneTurnedFront:
           options.profile = uml::platform::SyntheticCameraProfile::phone;
           options.frontPresentedAt90 = true;
@@ -388,9 +388,9 @@ jobs:
           replace_once(
               "source/Kernarium/Runtime/KernariumCamera.hpp",
               """    } else if (text == "synthetic:laptop") {
-          choice.synthetic = true;
-          choice.profile = uml::camera::SyntheticProfile::laptop;
-      } else {""",
+        choice.synthetic = true;
+        choice.profile = uml::camera::SyntheticProfile::laptop;
+    } else {""",
               """    } else if (text == "synthetic:laptop") {
           choice.synthetic = true;
           choice.profile = uml::camera::SyntheticProfile::laptop;
