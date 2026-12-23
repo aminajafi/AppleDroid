@@ -232,7 +232,7 @@ jobs:
           subprocess.run(["swift", str(render_script), str(icon_svg), str(icon_png)], check=True)
           # Fail early if the generated file is not a real 1024x1024 PNG.
           with icon_png.open("rb") as generated:
-              if generated.read(8) != b"\\x89PNG\\r\\n\\x1a\\n":
+              if generated.read(8) != bytes([137, 80, 78, 71, 13, 10, 26, 10]):
                   raise SystemExit("Generated app icon is not a valid PNG")
           dimensions = subprocess.check_output(
               ["sips", "-g", "pixelWidth", "-g", "pixelHeight", str(icon_png)],
@@ -241,7 +241,7 @@ jobs:
           if "pixelWidth: 1024" not in dimensions or "pixelHeight: 1024" not in dimensions:
               raise SystemExit(f"Expected a 1024x1024 app icon, got: {dimensions}")
           (icon_set / "Contents.json").write_text(
-              '{"images":[{"filename":"RabotecAppIcon.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"author":"xcode","version":1}}\\n'
+              '{"images":[{"filename":"RabotecAppIcon.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"author":"xcode","version":1}}\n'
           )
 
           PY
