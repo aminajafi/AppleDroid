@@ -324,6 +324,26 @@ jobs:
           from pathlib import Path
           path = Path("source/Andarium/Andarium/Live/LiveRuntime.swift")
           source = path.read_text()
+          camera_plan = """    nonisolated static func cameraReservePlan(for policy: MemoryPolicy, calibration: URL?) -> CameraReservePlan {
+        _ = kernarium_runtime_loader_select(androidFlavor)"""
+          camera_plan_replacement = """    nonisolated static func cameraReservePlan(for policy: MemoryPolicy, calibration: URL?) -> CameraReservePlan {
+        // Camera discovery is cached during reserve planning, before the guest starts.
+        // Select the virtual source before the first loader call, not merely before boot.
+        if UserDefaults.standard.bool(forKey: "rabotec.virtualSceneCamera.enabled") {
+            setenv("RABOTEC_VIRTUAL_SCENE_CAMERA", "1", 1)
+        } else {
+            unsetenv("RABOTEC_VIRTUAL_SCENE_CAMERA")
+        }
+        _ = kernarium_runtime_loader_select(androidFlavor)"""
+          if source.count(camera_plan) != 1:
+              raise SystemExit("Expected one camera reserve planner entry")
+          source = source.replace(camera_plan, camera_plan_replacement, 1)
+          path.write_text(source)
+          PY
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("source/Andarium/Andarium/Live/LiveRuntime.swift")
+          source = path.read_text()
           needle = "                                    let result = kernarium_runtime_loader_run(view, $0)"
           replacement = """                                    // The runtime composes its camera devices during this call.
                                     // Set the source first; changing it after boot cannot replace a live HAL.
