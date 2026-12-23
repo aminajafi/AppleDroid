@@ -59,7 +59,10 @@ The native mailbox has a focused, host-independent test in
 `.github/workflows/virtual-scene-camera-check.yml` workflow compiles it with
 strict C++17 warnings and runs it on pull requests and pushes to this branch.
 This check validates mailbox input constraints, padded NV12 strides, coherent
-copying, capacity rejection, clear behavior and sequence continuity. It does not
+copying, capacity rejection, clear behavior and sequence continuity. It also
+asserts that repeated reads without a new publish retain the same sequence, which
+allows the camera consumer to suppress duplicate scene frames. The consumer only
+advances its last-delivered sequence after a successful NV12 transform. It does not
 replace an iOS/Kernarium build or Android Camera2/CameraX device-level tests.
 
 ## Compatibility scope
