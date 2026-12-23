@@ -198,14 +198,15 @@ jobs:
         run: |
           cp "$GITHUB_WORKSPACE/patches/VirtualSceneCamera.swift" source/Andarium/Andarium/Shared/VirtualSceneCamera.swift
           cp "$GITHUB_WORKSPACE/patches/virtual_scene_frame_bridge.h" source/darwin/device/camera/virtual_scene_frame_bridge.h
+          cp "$GITHUB_WORKSPACE/patches/virtual_scene_frame_bridge.h" source/darwin/platform/synthetic_camera/virtual_scene_frame_bridge.h
           cp "$GITHUB_WORKSPACE/patches/virtual_scene_frame_bridge.cpp" source/darwin/device/camera/virtual_scene_frame_bridge.cpp
           python3 - <<'PY'
           from pathlib import Path
           path = Path("source/darwin/platform/synthetic_camera/synthetic_camera.cpp")
           source = path.read_text()
-          include = '#include "virtual_scene_frame_bridge.h"\\n'
+          include = '#include "virtual_scene_frame_bridge.h"'
           if include not in source:
-              source = source.replace('#include "synthetic_camera.hpp"\\n', '#include "synthetic_camera.hpp"\\n' + include, 1)
+              source = source.replace('#include "synthetic_camera.hpp"\\n', '#include "synthetic_camera.hpp"\\n' + include + '\\n', 1)
           marker = '        delegate_.cameraFrame(camera, std::move(frame));'
           injected = '''        // Prefer the live SceneKit frame when the virtual-scene mailbox has
         // a frame of exactly the guest-requested size. The copied planes own
