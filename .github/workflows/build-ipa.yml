@@ -179,29 +179,9 @@ jobs:
                   if updated != original:
                       catalog.write_text(updated)
 
-          assets = Path("source/Andarium/Andarium/Shared/Assets.xcassets")
-          assets.mkdir(parents=True, exist_ok=True)
-
-          # The three checked-in PNG files are the only official brand sources.
-          image_assets = {
-              "RabotecBrandLogo": "RabotecBrandLogo.png",
-              "RabotecBrandMarkMono": "RabotecBrandMarkMono.png",
-          }
-          for name, filename in image_assets.items():
-              image_set = assets / f"{name}.imageset"
-              image_set.mkdir(parents=True, exist_ok=True)
-              shutil.copyfile(Path("branding") / filename, image_set / filename)
-              (image_set / "Contents.json").write_text(
-                  '{"images":[{"filename":"' + filename + '","idiom":"universal"}],"info":{"author":"xcode","version":1}}\n'
-              )
-
-          icon_set = assets / "RabotecAppIcon.appiconset"
-          icon_set.mkdir(parents=True, exist_ok=True)
-          icon_png = "RabotecAppIcon.png"
-          shutil.copyfile(Path("branding") / icon_png, icon_set / icon_png)
-          (icon_set / "Contents.json").write_text(
-              '{"images":[{"filename":"RabotecAppIcon.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"author":"xcode","version":1}}\n'
-          )
+          python3 "$GITHUB_WORKSPACE/scripts/stage_brand_assets.py" \
+            --branding "$GITHUB_WORKSPACE/branding" \
+            --assets "$GITHUB_WORKSPACE/source/Andarium/Andarium/Shared/Assets.xcassets"
 
           PY
           git -C source diff --check
