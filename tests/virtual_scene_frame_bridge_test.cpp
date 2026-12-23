@@ -42,6 +42,15 @@ int main()
     assert(widthOut == width && heightOut == height);
     assert(timestampOut == 123456 && sequenceOut != 0);
 
+    // Reading the mailbox repeatedly without a new publish must retain the
+    // same sequence; consumers use this to avoid presenting duplicate frames.
+    const auto publishedSequence = sequenceOut;
+    assert(kernarium_virtual_scene_copy_latest_nv12(
+        copiedY.data(), copiedY.size(), &yStrideOut,
+        copiedUV.data(), copiedUV.size(), &uvStrideOut,
+        &widthOut, &heightOut, &timestampOut, &sequenceOut) == 0);
+    assert(sequenceOut == publishedSequence && timestampOut == 123456);
+
     std::array<std::uint8_t, 1> tooSmall {};
     assert(kernarium_virtual_scene_copy_latest_nv12(
         tooSmall.data(), tooSmall.size(), &yStrideOut,
