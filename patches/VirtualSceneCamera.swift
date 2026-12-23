@@ -102,17 +102,6 @@ struct VirtualSceneCamera: View {
             .onChange(of: selectedPhotos) { _, items in
                 Task { await importImages(items) }
             }
-            .onKeyPress { press in
-                switch press.characters.lowercased() {
-                case "w": moveCamera(forward: 0.35); return .handled
-                case "s": moveCamera(forward: -0.35); return .handled
-                case "a": moveCamera(strafe: -0.35); return .handled
-                case "d": moveCamera(strafe: 0.35); return .handled
-                case "q": cameraYaw -= 0.12; return .handled
-                case "e": cameraYaw += 0.12; return .handled
-                default: return .ignored
-                }
-            }
         }
     }
 
@@ -130,7 +119,7 @@ struct VirtualSceneCamera: View {
         .accessibilityLabel(symbol)
     }
 
-    private func moveCamera(forward: Float = 0, strafe: Float = 0) {
+    private func moveButtonAction(forward: Float = 0, strafe: Float = 0) {
         let cosine = cos(cameraYaw)
         let sine = sin(cameraYaw)
         cameraPosition.x += strafe * cosine + forward * sine
