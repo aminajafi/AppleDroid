@@ -55,7 +55,7 @@ private struct RabotecOnboardingView: View {
                     }.buttonStyle(.borderedProminent).tint(Color(red: 0.34, green: 0.76, blue: 0.02)).padding(.horizontal, 20)
                     VStack(spacing: 6) {
                         Text("RABOTEC AppleDroid").font(.caption.weight(.semibold))
-                        Text("ReBuild By: Amin Najafi").font(.caption2).foregroundStyle(.secondary)
+                        Text("Company: RABOTEC · ReBuild By Amin Najafi").font(.caption2).foregroundStyle(.secondary)
                         Link(destination: URL(string: "https://github.com/aminajafi/AppleDroid")!) {
                             Label("GitHub Repository", systemImage: "chevron.left.forwardslash.chevron.right")
                                 .font(.caption2.weight(.medium))
@@ -90,7 +90,7 @@ private struct OSChoiceCard: View {
     }
 }
 private struct RabotecBrandMark: View {
-    @Environment(\\.colorScheme) private var colorScheme
+    @Environment(\.colorScheme) private var colorScheme
     let animated: Bool
     var body: some View {
         Image(colorScheme == .dark ? "RabotecBrandMarkMono" : "RabotecBrandLogo")

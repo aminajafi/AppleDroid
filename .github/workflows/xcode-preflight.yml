@@ -49,5 +49,7 @@ jobs:
           assert struct.unpack(">II", data[16:24]) == (1024,1024), "Incorrect PNG dimensions"
           print("PASS PNG brand asset validation: valid 1024x1024 PNG")
           PY
-      - name: Parse virtual scene Swift source
-        run: swiftc -frontend -parse patches/VirtualSceneCamera.swift
+      - name: Parse virtual scene and onboarding Swift sources
+        run: |
+          swiftc -frontend -parse patches/VirtualSceneCamera.swift
+          swiftc -frontend -parse branding/RabotecOnboarding.swift

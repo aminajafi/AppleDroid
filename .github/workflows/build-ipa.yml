@@ -184,6 +184,84 @@ jobs:
                   if updated != original:
                       catalog.write_text(updated)
 
+          # Replace the upstream StackMark logo across Welcome, Info, End and Update views
+          # with the official Rabotec brand mark.
+          stack_mark = Path("source/Andarium/Andarium/Shared/StackMark.swift")
+          stack_mark.write_text(
+              "// SPDX-License-Identifier: GPL-2.0-or-later\n\n"
+              "import SwiftUI\n\n"
+              "struct StackMark: View {\n"
+              "    @Environment(\\.colorScheme) private var colorScheme\n"
+              "    var lit: Bool\n"
+              "    var width: CGFloat = 150\n"
+              "    var fault = false\n\n"
+              "    var body: some View {\n"
+              "        Image(colorScheme == .dark ? \"RabotecBrandMarkMono\" : \"RabotecBrandLogo\")\n"
+              "            .resizable()\n"
+              "            .scaledToFit()\n"
+              "            .frame(width: width, height: width)\n"
+              "            .opacity(lit || fault ? 1.0 : 0.72)\n"
+              "            .saturation(lit || fault ? 1.0 : 0.35)\n"
+              "            .shadow(\n"
+              "                color: (fault ? Color.red : Color(red: 0.36, green: 0.82, blue: 0.02))\n"
+              "                    .opacity(lit || fault ? 0.28 : 0.0),\n"
+              "                radius: 14, y: 4\n"
+              "            )\n"
+              "            .accessibilityHidden(true)\n"
+              "    }\n"
+              "}\n"
+          )
+
+          # Brand InfoSheet with RABOTEC company, ReBuild By Amin Najafi credit, and AppleDroid repo URL.
+          sheets = Path("source/Andarium/Andarium/Shared/Sheets.swift")
+          sheets_text = sheets.read_text()
+          old_url = 'static let projectURL = URL(string: "https://github.com/imxieyi/Kernarium")!'
+          new_url = 'static let projectURL = URL(string: "https://github.com/aminajafi/AppleDroid")!'
+          if sheets_text.count(old_url) != 1:
+              raise SystemExit(f"Expected one InfoSheet projectURL, found {sheets_text.count(old_url)}")
+          sheets_text = sheets_text.replace(old_url, new_url, 1)
+
+          old_header = (
+              '                        VStack(alignment: .leading, spacing: 2) {\n'
+              '                            Text("AppleDroid").font(.title3.weight(.semibold))\n'
+              '                            Text("Version \\(model.system.appVersion)")\n'
+              '                                .font(.subheadline)\n'
+              '                                .foregroundStyle(.secondary)\n'
+              '                        }'
+          )
+          new_header = (
+              '                        VStack(alignment: .leading, spacing: 2) {\n'
+              '                            Text("RABOTEC AppleDroid").font(.title3.weight(.semibold))\n'
+              '                            Text("Version \\(model.system.appVersion)")\n'
+              '                                .font(.subheadline)\n'
+              '                                .foregroundStyle(.secondary)\n'
+              '                            Text("RABOTEC · ReBuild By Amin Najafi")\n'
+              '                                .font(.caption)\n'
+              '                                .foregroundStyle(.secondary)\n'
+              '                        }'
+          )
+          if sheets_text.count(old_header) != 1:
+              raise SystemExit(f"Expected one InfoSheet header, found {sheets_text.count(old_header)}")
+          sheets_text = sheets_text.replace(old_header, new_header, 1)
+
+          old_sys = '                Section("System info") {'
+          new_sys = (
+              '                Section("About") {\n'
+              '                    LabeledContent("Application", value: "RABOTEC AppleDroid")\n'
+              '                    LabeledContent("Company", value: "RABOTEC")\n'
+              '                    LabeledContent("ReBuild By", value: "Amin Najafi")\n'
+              '                }\n'
+              '                Section("System info") {'
+          )
+          if sheets_text.count(old_sys) != 1:
+              raise SystemExit(f"Expected one System info section, found {sheets_text.count(old_sys)}")
+          sheets_text = sheets_text.replace(old_sys, new_sys, 1)
+          sheets.write_text(sheets_text)
+
+          ack_json = Path("source/Andarium/Andarium/Shared/Acknowledgements.json")
+          if ack_json.exists():
+              ack_json.write_text(ack_json.read_text().replace("Andarium", "AppleDroid"))
+
           PY
           python3 "$GITHUB_WORKSPACE/scripts/stage_brand_assets.py" \
             --branding "$GITHUB_WORKSPACE/branding" \
