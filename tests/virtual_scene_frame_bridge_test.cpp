@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "virtual_scene_frame_bridge.h"
 
+#include <algorithm>
 #include <array>
+#include <atomic>
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <iostream>
+#include <thread>
 
 int main()
 {
@@ -81,5 +84,63 @@ int main()
     assert(sequenceOut > firstSequence && timestampOut == 234567);
 
     kernarium_virtual_scene_clear_frames();
+
+    // Concurrent producer/consumer stress: every observed pair of NV12 planes
+    // must come from one publication, never a mixture of two frames.
+    constexpr std::size_t stressYSize = 8 * 8;
+    constexpr std::size_t stressUVSize = 8 * 4;
+    std::atomic<bool> producerDone {false};
+    std::atomic<bool> coherentSnapshots {true};
+    std::thread producer([&] {
+        std::array<std::uint8_t, stressYSize> y {};
+        std::array<std::uint8_t, stressUVSize> uv {};
+        for (unsigned generation = 1; generation <= 2000; ++generation) {
+            const auto value = static_cast<std::uint8_t>((generation % 200) + 1);
+            y.fill(value);
+            uv.fill(static_cast<std::uint8_t>(value ^ 0x5a));
+            if (kernarium_virtual_scene_publish_nv12(
+                    y.data(), 8, uv.data(), 8, 8, 8, generation) != 0) {
+                coherentSnapshots.store(false);
+                break;
+            }
+        }
+        producerDone.store(true);
+    });
+
+    std::array<std::uint8_t, stressYSize> readY {};
+    std::array<std::uint8_t, stressUVSize> readUV {};
+    std::uint64_t lastStressSequence = 0;
+    unsigned observedSnapshots = 0;
+    do {
+        std::size_t readYStride = 0, readUVStride = 0;
+        std::uint32_t readWidth = 0, readHeight = 0;
+        std::uint64_t readTimestamp = 0, readSequence = 0;
+        const int result = kernarium_virtual_scene_copy_latest_nv12(
+            readY.data(), readY.size(), &readYStride,
+            readUV.data(), readUV.size(), &readUVStride,
+            &readWidth, &readHeight, &readTimestamp, &readSequence);
+        if (result == 0) {
+            const auto value = readY.front();
+            const bool yCoherent = std::all_of(readY.begin(), readY.end(),
+                [value](std::uint8_t byte) { return byte == value; });
+            const auto expectedUV = static_cast<std::uint8_t>(value ^ 0x5a);
+            const bool uvCoherent = std::all_of(readUV.begin(), readUV.end(),
+                [expectedUV](std::uint8_t byte) { return byte == expectedUV; });
+            if (!yCoherent || !uvCoherent || readWidth != 8 || readHeight != 8 ||
+                readYStride != 8 || readUVStride != 8 || readSequence < lastStressSequence) {
+                coherentSnapshots.store(false);
+                break;
+            }
+            lastStressSequence = readSequence;
+            ++observedSnapshots;
+        } else if (result != 1) {
+            coherentSnapshots.store(false);
+            break;
+        }
+    } while (!producerDone.load());
+
+    producer.join();
+    assert(coherentSnapshots.load());
+    assert(observedSnapshots > 0);
     std::cout << "virtual scene frame bridge tests passed\n";
 }
