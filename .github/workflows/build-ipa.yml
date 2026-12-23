@@ -206,7 +206,10 @@ jobs:
           source = path.read_text()
           include = '#include "virtual_scene_frame_bridge.h"'
           if include not in source:
-              source = source.replace('#include "synthetic_camera.hpp"\\n', '#include "synthetic_camera.hpp"\\n' + include + '\\n', 1)
+              needle = '#include "synthetic_camera.hpp"'
+              if source.count(needle) != 1:
+                  raise SystemExit("Expected one synthetic_camera.hpp include")
+              source = source.replace(needle, needle + '\\n' + include, 1)
           marker = '        delegate_.cameraFrame(camera, std::move(frame));'
           injected = '''        // Prefer the live SceneKit frame when the virtual-scene mailbox has
         // a frame of exactly the guest-requested size. The copied planes own
