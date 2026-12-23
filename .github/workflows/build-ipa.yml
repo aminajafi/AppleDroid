@@ -18,7 +18,7 @@ jobs:
       - name: Checkout AppleDroid
         uses: actions/checkout@v4
 
-      - name: Checkout upstream Andarium 1.3
+      - name: Checkout pinned upstream Kernarium source
         uses: actions/checkout@v4
         with:
           repository: imxieyi/Kernarium
@@ -559,7 +559,7 @@ jobs:
           xcodebuild -version
           major="$(xcodebuild -version | awk '/^Xcode / { split($2, v, "."); print v[1] }')"
           if [ "$major" -lt 27 ]; then
-            echo "Andarium 1.3 requires Xcode 27 or newer; found Xcode $major" >&2
+            echo "The pinned upstream source requires Xcode 27 or newer; found Xcode $major" >&2
             exit 1
           fi
           xcodebuild -downloadComponent MetalToolchain
@@ -572,7 +572,7 @@ jobs:
           cmake --version
           ninja --version
 
-      - name: Download accepted Andarium 1.3 artifacts
+      - name: Download pinned upstream runtime artifacts
         env:
           PREBUILT: ${{ runner.temp }}/andarium-prebuilt
         run: |

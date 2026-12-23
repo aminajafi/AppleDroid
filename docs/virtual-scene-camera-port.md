@@ -14,7 +14,7 @@ The native mailbox in `patches/virtual_scene_frame_bridge.cpp`:
 - copies the producer's planes before the producer unlocks its CVPixelBuffer;
 - serializes publication and reads under one mutex and exposes a monotonically increasing sequence.
 
-The build workflow overlays the bridge into the pinned Kernarium `andarium-1.3` checkout. It adds a dedicated `synthetic:virtual-scene` camera profile with one back-facing camera, no RAW capability, and explicit 640x480, 1280x720 and 1920x1080 stream formats. This profile shares Kernarium's existing CameraSession implementation; it is not a new independent CameraSession backend.
+The build workflow overlays the bridge into the pinned upstream Kernarium source checkout (release tag `andarium-1.3`; this is an upstream dependency tag, not the AppleDroid product name). It adds a dedicated `synthetic:virtual-scene` camera profile with one back-facing camera, no RAW capability, and explicit 640x480, 1280x720 and 1920x1080 stream formats. This profile shares Kernarium's existing CameraSession implementation; it is not a new independent CameraSession backend.
 
 For every negotiated stream size, the workflow transforms the 1280x720 scene frame through Kernarium's NV12 transformer and places the result in a bounded four-slot owner-backed frame pool. If a current scene frame is unavailable, the virtual-scene profile does not deliver the synthetic test chart as a substitute. Still capture uses the scene frame and the requested JPEG dimensions; it likewise does not silently substitute the chart.
 
