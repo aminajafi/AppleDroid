@@ -5,6 +5,7 @@ on:
     paths:
       - "patches/virtual_scene_frame_bridge.*"
       - "tests/virtual_scene_frame_bridge_test.cpp"
+      - "scripts/validate_virtual_scene_integration.py"
       - ".github/workflows/virtual-scene-camera-check.yml"
       - "docs/virtual-scene-camera-port.md"
       - ".github/workflows/build-ipa.yml"
@@ -36,3 +37,5 @@ jobs:
             -pthread -o /tmp/virtual-scene-bridge-test
       - name: Run bridge tests
         run: /tmp/virtual-scene-bridge-test
+      - name: Validate virtual camera integration structure
+        run: python3 scripts/validate_virtual_scene_integration.py
