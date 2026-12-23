@@ -258,9 +258,10 @@ jobs:
           sheets_text = sheets_text.replace(old_sys, new_sys, 1)
           sheets.write_text(sheets_text)
 
-          ack_json = Path("source/Andarium/Andarium/Shared/Acknowledgements.json")
-          if ack_json.exists():
-              ack_json.write_text(ack_json.read_text().replace("Andarium", "AppleDroid"))
+          for json_name in ("Acknowledgements.json", "WhatsNew.json", "WhatsNewJIT.json"):
+              json_path = Path("source/Andarium/Andarium/Shared") / json_name
+              if json_path.exists():
+                  json_path.write_text(json_path.read_text().replace("Andarium", "AppleDroid"))
 
           PY
           python3 "$GITHUB_WORKSPACE/scripts/stage_brand_assets.py" \
