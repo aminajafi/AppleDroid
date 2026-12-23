@@ -35,10 +35,11 @@ jobs:
         run: |
           python3 - <<'PY'
           import json
+          import os
           import struct
           from pathlib import Path
 
-          root = Path("$RUNNER_TEMP/AppleDroid-Assets.xcassets")
+          root = Path(os.environ["RUNNER_TEMP"]) / "AppleDroid-Assets.xcassets"
           expected = {
               "RabotecAppIcon.appiconset": "RabotecAppIcon.png",
               "RabotecBrandLogo.imageset": "RabotecBrandLogo.png",
