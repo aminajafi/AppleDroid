@@ -21,7 +21,7 @@ checks = {
     "three guest stream sizes and still sizes declared":
         all(token in WORKFLOW for token in ('format(640, 480, 30', 'format(1280, 720, 30', 'format(1920, 1080, 30', '{640, 480}', '{1280, 720}', '{1920, 1080}')),
     "stale scene sequences are suppressed":
-        "lastSceneSequence" in WORKFLOW and "sequence <= lastSceneSequence" in WORKFLOW,
+        "lastSceneSequence" in WORKFLOW and "sequence > lastSceneSequence" in WORKFLOW,
     "frame pool is bounded":
         "slots.size() >= 4" in WORKFLOW,
     "scene frames are not replaced with the synthetic chart":
