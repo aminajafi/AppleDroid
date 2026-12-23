@@ -23,7 +23,7 @@ The source is selected before camera discovery using the persisted `rabotec.virt
 ## Integration boundaries and known limitations
 
 - The camera transport and session lifecycle are still provided by the upstream synthetic-camera session implementation. A fully independent `uml::platform::Camera` / `CameraSession` backend remains a future refactor if required.
-- The editor's SceneKit view is the current frame producer. Its lifetime and frame freshness must be validated across sheet dismissal, app backgrounding, guest restart and scene-editor reopening.
+- A shared main-actor SceneKit publisher owns one display link, keeps the rendered view alive while the virtual camera is enabled, clears the mailbox on disable/background, and resumes publication on foreground. Guest restart and editor reopening still require device-level validation.
 - The frame pool is bounded to four outstanding output frames. If all slots are retained by downstream consumers, a frame is skipped rather than allocating without bound.
 - Scene output is currently 1280x720. Other guest stream sizes are cropped/scaled from that source; upscaling beyond 1280x720 does not create additional scene detail.
 - Still capture is limited to the virtual camera's advertised sizes (640x480, 1280x720 and 1920x1080). RAW capture, flash, autofocus and manual camera controls are intentionally not advertised.
