@@ -62,10 +62,11 @@ jobs:
               ('Update Andarium Recovery', 'Update AppleDroid Recovery'),
           ]
           for old, new in replacements:
+              expected = 2 if old == 'Update Andarium Recovery' else 1
               count = content.count(old)
-              if count != 1:
-                  raise SystemExit(f"Expected one Android branding occurrence for {old!r}, found {count}")
-              content = content.replace(old, new, 1)
+              if count != expected:
+                  raise SystemExit(f"Expected {expected} Android branding occurrence(s) for {old!r}, found {count}")
+              content = content.replace(old, new)
           path.write_text(content)
           PY
 
