@@ -224,28 +224,3 @@
          .presentationSizing(FixedSheetSizing(width: 540, height: 900))
      }
  }
---- a/Andarium/Andarium.xcodeproj/project.xcproj
-+++ b/Andarium/Andarium.xcodeproj/project.xcproj
-@@ -217,7 +217,7 @@
-         },
-       ],
-       "build-settings": {
--        "ASSETCATALOG_COMPILER_APPICON_NAME": "$(APP_ICON_NAME)",
-+        "ASSETCATALOG_COMPILER_APPICON_NAME": "RabotecAppIcon",
-         "ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME": "AccentColor",
-         "CODE_SIGN_ENTITLEMENTS": "Config/Andarium.entitlements",
-         "CODE_SIGN_STYLE": "Automatic",
-@@ -230,7 +230,7 @@
-         ],
-         "GENERATE_INFOPLIST_FILE": "YES",
-         "INFOPLIST_KEY_CFBundleDisplayName": "Andarium",
-+        "INFOPLIST_KEY_CFBundleDisplayName": "AppleDroid",
--        "INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription": "Andarium uses Bluetooth only when you turn on Bluetooth LE, so that apps in the virtual machine can use it.",
-+        "INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription": "Andarium uses Bluetooth only when you turn on Bluetooth LE, so that apps in the virtual machine can use it.",
-@@ -384,7 +384,7 @@
-         "FOLLOW_X_HANDLE": "",
-         "GENERATE_INFOPLIST_FILE": "YES",
-         "INFOPLIST_FILE": "Config/Info.plist",
--        "INFOPLIST_KEY_CFBundleDisplayName": "Andarium",
-+        "INFOPLIST_KEY_CFBundleDisplayName": "AppleDroid",
-*** End Patch
