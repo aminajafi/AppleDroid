@@ -211,9 +211,9 @@ jobs:
                   raise SystemExit("Expected one synthetic_camera.hpp include")
               source = source.replace(needle, needle + '\n' + include, 1)
           marker = '        delegate_.cameraFrame(camera, std::move(frame));'
-          injected = '''        // Scale the editor's 1280x720 NV12 scene to the guest's negotiated
-        // stream size. A guest may request 640x480, 1280x720 or 1920x1080;
-        // the scene must remain the source at every supported size.
+          injected = '''        // The virtual-scene profile must never leak the synthetic test chart.
+        // Scale the editor's NV12 frame to the guest's negotiated stream size.
+        bool sceneFrameReady = false;
         {
             constexpr std::uint32_t sceneWidth = 1280;
             constexpr std::uint32_t sceneHeight = 720;
@@ -277,10 +277,12 @@ jobs:
                         frame.chromaStride = frame.width;
                         frame.owner = storage;
                         if (timestamp != 0) frame.timestampNanoseconds = timestamp;
+                        sceneFrameReady = true;
                     }
                 }
             }
         }
+        if (!sceneFrameReady) return;
         delegate_.cameraFrame(camera, std::move(frame));'''
           if source.count(marker) != 1:
               raise SystemExit(f"Expected one synthetic frame delivery point, found {source.count(marker)}")
@@ -326,10 +328,7 @@ jobs:
                         }
                     }
                 }
-                if (result.jpeg.empty()) {
-                    result.jpeg = encodeSyntheticJpeg(picture.luma.data(), picture.width, picture.chroma.data(),
-                                                      picture.width, picture.width, picture.height, request.jpegQuality);
-                }"""
+                // No scene frame means no virtual-scene still; never substitute the test chart."""
           if source.count(jpeg) != 1:
               raise SystemExit("Expected one synthetic JPEG encode call")
           path.write_text(source.replace(jpeg, replacement, 1))
@@ -344,6 +343,132 @@ jobs:
               raise SystemExit("Expected one uml_synthetic_camera declaration")
           path.write_text(source.replace(old, new, 1))
           PY
+          # Give the virtual scene its own single back-camera profile. It shares the
+          # platform CameraSession machinery, but never exposes the synthetic test chart.
+          python3 - <<'PY'
+          from pathlib import Path
+
+          def replace_once(path, old, new, label):
+              file = Path(path)
+              source = file.read_text()
+              count = source.count(old)
+              if count != 1:
+                  raise SystemExit(f"Expected one {label} in {path}, found {count}")
+              file.write_text(source.replace(old, new, 1))
+
+          replace_once(
+              "source/darwin/platform/synthetic_camera/synthetic_camera.hpp",
+              "    laptop,\n};",
+              "    laptop,\n    virtualScene,\n};",
+              "synthetic profile enum"
+          )
+          replace_once(
+              "source/darwin/device/camera/camera_source.hpp",
+              "enum class SyntheticProfile : std::uint8_t { phone, tablet, laptop, phoneTurnedFront };",
+              "enum class SyntheticProfile : std::uint8_t { phone, tablet, laptop, phoneTurnedFront, virtualScene };",
+              "camera source profile enum"
+          )
+          replace_once(
+              "source/darwin/device/camera/camera_source.cpp",
+              """    case SyntheticProfile::phoneTurnedFront:
+          options.profile = uml::platform::SyntheticCameraProfile::phone;
+          options.frontPresentedAt90 = true;
+          break;
+          }""",
+              """    case SyntheticProfile::phoneTurnedFront:
+          options.profile = uml::platform::SyntheticCameraProfile::phone;
+          options.frontPresentedAt90 = true;
+          break;
+      case SyntheticProfile::virtualScene:
+          options.profile = uml::platform::SyntheticCameraProfile::virtualScene;
+          break;
+          }""",
+              "camera source profile mapping"
+          )
+          replace_once(
+              "source/Kernarium/Runtime/KernariumCamera.hpp",
+              """    } else if (text == "synthetic:laptop") {
+          choice.synthetic = true;
+          choice.profile = uml::camera::SyntheticProfile::laptop;
+      } else {""",
+              """    } else if (text == "synthetic:laptop") {
+          choice.synthetic = true;
+          choice.profile = uml::camera::SyntheticProfile::laptop;
+      } else if (text == "synthetic:virtual-scene") {
+          choice.synthetic = true;
+          choice.profile = uml::camera::SyntheticProfile::virtualScene;
+      } else {""",
+              "virtual scene source parser"
+          )
+          replace_once(
+              "source/darwin/platform/synthetic_camera/synthetic_camera.cpp",
+              """    case SyntheticCameraProfile::laptop: {
+          profile.model = "SyntheticLaptop1,1";
+          CameraInfo front = lens("synthetic-front", CameraPosition::front, CameraLensKind::wide);
+          front.autofocus = false;
+          front.manualExposure = front.manualFocus = front.manualWhiteBalance = false;
+          front.sensorOrientation = 0;
+          front.zoomMaximum = 1.0f;
+          front.videoFormats = {format(640, 480, 30, false), format(1280, 720, 30, false), format(1920, 1080, 30, false)};
+          front.stillSizes = {{1920, 1080}};
+          front.pixelArrayWidth = 1920;
+          front.pixelArrayHeight = 1080;
+          front.isoMinimum = front.isoMaximum = 0;
+          front.exposureMinimumNanoseconds = front.exposureMaximumNanoseconds = 0;
+          front.maximumWhiteBalanceGain = 0;
+          profile.cameras = {front};
+          break;
+      }
+      }""",
+              """    case SyntheticCameraProfile::laptop: {
+          profile.model = "SyntheticLaptop1,1";
+          CameraInfo front = lens("synthetic-front", CameraPosition::front, CameraLensKind::wide);
+          front.autofocus = false;
+          front.manualExposure = front.manualFocus = front.manualWhiteBalance = false;
+          front.sensorOrientation = 0;
+          front.zoomMaximum = 1.0f;
+          front.videoFormats = {format(640, 480, 30, false), format(1280, 720, 30, false), format(1920, 1080, 30, false)};
+          front.stillSizes = {{1920, 1080}};
+          front.pixelArrayWidth = 1920;
+          front.pixelArrayHeight = 1080;
+          front.isoMinimum = front.isoMaximum = 0;
+          front.exposureMinimumNanoseconds = front.exposureMaximumNanoseconds = 0;
+          front.maximumWhiteBalanceGain = 0;
+          profile.cameras = {front};
+          break;
+      }
+      case SyntheticCameraProfile::virtualScene: {
+          profile.model = "RabotecVirtualScene1,1";
+          CameraInfo camera = lens("rabotec-virtual-scene", CameraPosition::back, CameraLensKind::wide);
+          camera.autofocus = false;
+          camera.flash = false;
+          camera.torch = false;
+          camera.manualExposure = false;
+          camera.manualFocus = false;
+          camera.manualWhiteBalance = false;
+          camera.rawStills = false;
+          camera.zoomMinimum = camera.zoomMaximum = 1.0f;
+          camera.aperture = 0;
+          camera.minimumFocusDistanceMillimetres = 0;
+          camera.isoMinimum = camera.isoMaximum = 0;
+          camera.exposureMinimumNanoseconds = camera.exposureMaximumNanoseconds = 0;
+          camera.maximumWhiteBalanceGain = 0;
+          camera.videoFormats = {
+              format(640, 480, 30, false),
+              format(1280, 720, 30, false),
+              format(1920, 1080, 30, false)
+          };
+          camera.stillSizes = {{640, 480}, {1280, 720}, {1920, 1080}};
+          camera.pixelArrayWidth = 1920;
+          camera.pixelArrayHeight = 1080;
+          profile.cameras = {camera};
+          profile.sets = {{0}};
+          break;
+      }
+      }""",
+              "virtual scene camera profile"
+          )
+          PY
           # Select the virtual camera before the guest runtime composes camera devices.
           python3 - <<'PY'
           from pathlib import Path
@@ -353,7 +478,7 @@ jobs:
         std::getenv(kernarium::camera::sourceVariable));"""
           replacement = """    const char* rabotecVirtualScene = std::getenv("RABOTEC_VIRTUAL_SCENE_CAMERA");
     const auto choice = rabotecVirtualScene && std::strcmp(rabotecVirtualScene, "1") == 0
-        ? kernarium::camera::parseSource("synthetic:phone")
+        ? kernarium::camera::parseSource("synthetic:virtual-scene")
         : kernarium::camera::parseSource(std::getenv(kernarium::camera::sourceVariable));"""
           if source.count(needle) != 1:
               raise SystemExit("Expected one camera source selection point")
