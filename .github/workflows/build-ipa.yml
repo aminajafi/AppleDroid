@@ -515,6 +515,13 @@ jobs:
                       .buttonStyle(.plain)
                       .accessibilityIdentifier("home-virtual-scene")
                   }
+                  // The producer is hosted by ScenePreview. Restore its host after an app
+                  // relaunch when the persisted virtual-camera switch is still enabled.
+                  .onAppear {
+                      if UserDefaults.standard.bool(forKey: "rabotec.virtualSceneCamera.enabled") {
+                          virtualScenePresented = true
+                      }
+                  }
                   .sheet(isPresented: $virtualScenePresented) { VirtualSceneCamera() }
               }
           }"""
