@@ -194,6 +194,73 @@ jobs:
           git -C source diff --check
           git -C source status --short
 
+      - name: Add the virtual scene editor source
+        run: |
+          cp "$GITHUB_WORKSPACE/patches/VirtualSceneCamera.swift" source/Andarium/Andarium/Shared/VirtualSceneCamera.swift
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("source/Andarium/Andarium/Shared/HomeSections.swift")
+          source = path.read_text()
+          old = """struct CameraRow: View {
+              @Environment(AppModel.self) private var model
+
+              var body: some View {
+                  let access = model.cameraAccess
+                  OptionRow(
+                      title: CameraWords.title, symbol: "camera.fill",
+                      detail: CameraWords.detail(for: access), dimmed: access.refuses
+                  ) {
+                      Toggle(CameraWords.title, isOn: Binding(
+                          get: { model.cameraShownOn },
+                          set: { model.setCamera($0) }
+                      ))
+                      .labelsHidden()
+                      .disabled(!access.offered)
+                      .accessibilityIdentifier("home-camera-switch")
+                  }
+                  .accessibilityHint(CameraWords.hint(for: access))
+              }
+          }"""
+          new = """struct CameraRow: View {
+              @Environment(AppModel.self) private var model
+              @State private var virtualScenePresented = false
+
+              var body: some View {
+                  let access = model.cameraAccess
+                  VStack(spacing: 8) {
+                      OptionRow(
+                          title: CameraWords.title, symbol: "camera.fill",
+                          detail: CameraWords.detail(for: access), dimmed: access.refuses
+                      ) {
+                          Toggle(CameraWords.title, isOn: Binding(
+                              get: { model.cameraShownOn },
+                              set: { model.setCamera($0) }
+                          ))
+                          .labelsHidden()
+                          .disabled(!access.offered)
+                          .accessibilityIdentifier("home-camera-switch")
+                      }
+                      .accessibilityHint(CameraWords.hint(for: access))
+
+                      Button { virtualScenePresented = true } label: {
+                          Label("Configure virtual scene", systemImage: "view.3d")
+                              .font(.subheadline.weight(.medium))
+                              .frame(maxWidth: .infinity, alignment: .leading)
+                              .padding(.leading, 58)
+                              .padding(.vertical, 8)
+                      }
+                      .buttonStyle(.plain)
+                      .accessibilityIdentifier("home-virtual-scene")
+                  }
+                  .sheet(isPresented: $virtualScenePresented) { VirtualSceneCamera() }
+              }
+          }"""
+          if source.count(old) != 1:
+              raise SystemExit(f"Expected one exact CameraRow block, found {source.count(old)}")
+          path.write_text(source.replace(old, new, 1))
+          PY
+          git -C source diff --check
+
       - name: Checkout Apple's Xcode project format tools
         uses: actions/checkout@v4
         with:
