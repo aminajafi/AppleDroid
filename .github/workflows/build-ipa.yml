@@ -181,66 +181,26 @@ jobs:
 
           assets = Path("source/Andarium/Andarium/Shared/Assets.xcassets")
           assets.mkdir(parents=True, exist_ok=True)
-          for name in ("RabotecBrandLogo", "RabotecBrandMarkMono"):
+
+          # The three checked-in PNG files are the only official brand sources.
+          image_assets = {
+              "RabotecBrandLogo": "RabotecBrandLogo.png",
+              "RabotecBrandMarkMono": "RabotecBrandMarkMono.png",
+          }
+          for name, filename in image_assets.items():
               image_set = assets / f"{name}.imageset"
               image_set.mkdir(parents=True, exist_ok=True)
-              shutil.copyfile(Path("branding") / f"{name}.svg", image_set / f"{name}.svg")
+              shutil.copyfile(Path("branding") / filename, image_set / filename)
               (image_set / "Contents.json").write_text(
-                  '{"images":[{"filename":"' + name + '.svg","idiom":"universal"}],"info":{"author":"xcode","version":1}}\n'
+                  '{"images":[{"filename":"' + filename + '","idiom":"universal"}],"info":{"author":"xcode","version":1}}\\n'
               )
+
           icon_set = assets / "RabotecAppIcon.appiconset"
           icon_set.mkdir(parents=True, exist_ok=True)
-          # Keep the Rabotec SVG as the source of truth and rasterize it to
-          # the 1024x1024 PNG required by the iOS app-icon asset catalog.
-          icon_svg = Path("branding/RabotecAppIcon.svg")
-          icon_png = icon_set / "RabotecAppIcon.png"
-          render_script = Path("/tmp/render_rabotec_app_icon.swift")
-          render_script.write_text(r'''
-          import AppKit
-          import Foundation
-
-          let input = URL(fileURLWithPath: CommandLine.arguments[1])
-          let output = URL(fileURLWithPath: CommandLine.arguments[2])
-          guard let source = NSImage(contentsOf: input),
-                source.size.width > 0, source.size.height > 0 else {
-              fatalError("Could not decode branding/RabotecAppIcon.svg")
-          }
-
-          let bitmap = NSBitmapImageRep(
-              bitmapDataPlanes: nil, pixelsWide: 1024, pixelsHigh: 1024,
-              bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
-              isPlanar: false, colorSpaceName: .deviceRGB,
-              bytesPerRow: 0, bitsPerPixel: 0
-          )!
-          NSGraphicsContext.saveGraphicsState()
-          let context = NSGraphicsContext(bitmapImageRep: bitmap)!
-          NSGraphicsContext.current = context
-          context.imageInterpolation = .high
-          source.draw(in: NSRect(x: 0, y: 0, width: 1024, height: 1024),
-                      from: NSRect(origin: .zero, size: source.size),
-                      operation: .copy, fraction: 1)
-          context.flushGraphics()
-          NSGraphicsContext.restoreGraphicsState()
-
-          guard let png = bitmap.representation(using: .png, properties: [:]) else {
-              fatalError("Could not encode RabotecAppIcon.png")
-          }
-          try png.write(to: output)
-          ''')
-          import subprocess
-          subprocess.run(["swift", str(render_script), str(icon_svg), str(icon_png)], check=True)
-          # Fail early if the generated file is not a real 1024x1024 PNG.
-          with icon_png.open("rb") as generated:
-              if generated.read(8) != bytes([137, 80, 78, 71, 13, 10, 26, 10]):
-                  raise SystemExit("Generated app icon is not a valid PNG")
-          dimensions = subprocess.check_output(
-              ["sips", "-g", "pixelWidth", "-g", "pixelHeight", str(icon_png)],
-              text=True,
-          )
-          if "pixelWidth: 1024" not in dimensions or "pixelHeight: 1024" not in dimensions:
-              raise SystemExit(f"Expected a 1024x1024 app icon, got: {dimensions}")
+          icon_png = "RabotecAppIcon.png"
+          shutil.copyfile(Path("branding") / icon_png, icon_set / icon_png)
           (icon_set / "Contents.json").write_text(
-              '{"images":[{"filename":"RabotecAppIcon.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"author":"xcode","version":1}}\n'
+              '{"images":[{"filename":"RabotecAppIcon.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"author":"xcode","version":1}}\\n'
           )
 
           PY
@@ -676,7 +636,6 @@ jobs:
         env:
           ARCHIVE_PATH: ${{ runner.temp }}/RABOTEC-AppleDroid.xcarchive
         run: |
-          rsvg-convert -w 1024 -h 1024 Andarium/Andarium/Shared/Assets.xcassets/RabotecAppIcon.appiconset/RabotecAppIcon.svg -o Andarium/Andarium/Shared/Assets.xcassets/RabotecAppIcon.appiconset/RabotecAppIcon.png
           xcodebuild archive \
             -project Andarium/Andarium.xcodeproj \
             -scheme AppleDroid \
