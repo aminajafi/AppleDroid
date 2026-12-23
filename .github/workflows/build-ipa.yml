@@ -1,22 +1,28 @@
 name: Build unsigned RABOTEC AppleDroid IPA
 
 on:
+  workflow_dispatch:
   push:
     branches:
+      - main
+      - feature/virtual-scene-camera
       - fix/rabotec-app-icon-png
-  workflow_dispatch:
+  pull_request:
+    branches:
+      - main
 
 permissions:
   contents: read
 
 jobs:
   build:
-    name: Verify IPA workflow integration steps
+    name: Build unsigned AppleDroid IPA
     runs-on: xcode-27
     timeout-minutes: 350
     steps:
       - name: Checkout AppleDroid
         uses: actions/checkout@v4
+
       - name: Checkout pinned upstream Kernarium source
         uses: actions/checkout@v4
         with:
@@ -24,6 +30,7 @@ jobs:
           ref: andarium-1.3
           path: source
           fetch-depth: 0
+
       - name: Verify and apply Manual GPS patch
         run: |
           git -C source apply --check "$GITHUB_WORKSPACE/patches/manual-gps.patch"
@@ -180,7 +187,7 @@ jobs:
           git -C source diff --check
           git -C source status --short
 
-      - name: Stage virtual scene Swift and native frame bridge
+      - name: Add the virtual scene editor source
         run: |
           cp "$GITHUB_WORKSPACE/patches/VirtualSceneCamera.swift" source/Andarium/Andarium/Shared/VirtualSceneCamera.swift
           cp "$GITHUB_WORKSPACE/patches/virtual_scene_frame_bridge.h" source/darwin/device/camera/virtual_scene_frame_bridge.h
@@ -198,9 +205,9 @@ jobs:
               source = source.replace(needle, needle + '\n' + include, 1)
           marker = '        delegate_.cameraFrame(camera, std::move(frame));'
           injected = '''        // The virtual-scene profile must never leak the synthetic test chart.
-        // Scale the editor's NV12 frame to the guest's negotiated stream size.
-        bool sceneFrameReady = false;
-        {
+                  // Scale the editor's NV12 frame to the guest's negotiated stream size.
+                  bool sceneFrameReady = false;
+                  {
             constexpr std::uint32_t sceneWidth = 1280;
             constexpr std::uint32_t sceneHeight = 720;
             static thread_local std::vector<std::uint8_t> sceneY(
@@ -273,19 +280,12 @@ jobs:
                     }
                 }
             }
-        }
-        if (!sceneFrameReady) return;
-        delegate_.cameraFrame(camera, std::move(frame));'''
+                  }
+                  if (!sceneFrameReady) return;
+                  delegate_.cameraFrame(camera, std::move(frame));'''
           if source.count(marker) != 1:
               raise SystemExit(f"Expected one synthetic frame delivery point, found {source.count(marker)}")
           path.write_text(source.replace(marker, injected, 1))
-          PY
-      - name: Route still capture through virtual scene frames
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          path = Path("source/darwin/platform/synthetic_camera/synthetic_camera.cpp")
-          source = path.read_text()
           # Route still JPEG capture through the latest virtual-scene NV12 frame,
           # scaling/cropping with the platform's own NV12 transform contract.
           source = path.read_text()
@@ -332,9 +332,333 @@ jobs:
               raise SystemExit("Expected one synthetic JPEG encode call")
           path.write_text(source.replace(jpeg, replacement, 1))
           PY
-      - name: Verify Xcode and Swift
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("source/darwin/platform/synthetic_camera/CMakeLists.txt")
+          source = path.read_text()
+          old = "add_library(uml_synthetic_camera STATIC synthetic_camera.cpp synthetic_jpeg.mm)"
+          new = "add_library(uml_synthetic_camera STATIC synthetic_camera.cpp synthetic_jpeg.mm ../../device/camera/virtual_scene_frame_bridge.cpp)"
+          if source.count(old) != 1:
+              raise SystemExit("Expected one uml_synthetic_camera declaration")
+          path.write_text(source.replace(old, new, 1))
+          PY
+          # Give the virtual scene its own single back-camera profile.
+          python3 - <<'PY'
+          from pathlib import Path
+
+          def replace_once(path, old, new, label):
+              file = Path(path)
+              source = file.read_text()
+              count = source.count(old)
+              if count != 1:
+                  raise SystemExit(f"Expected one {label} in {path}, found {count}")
+              file.write_text(source.replace(old, new, 1))
+
+          replace_once(
+              "source/darwin/platform/synthetic_camera/synthetic_camera.hpp",
+              "    laptop,\n};",
+              "    laptop,\n    virtualScene,\n};",
+              "synthetic profile enum"
+          )
+          replace_once(
+              "source/darwin/device/camera/camera_source.hpp",
+              "enum class SyntheticProfile : std::uint8_t { phone, tablet, laptop, phoneTurnedFront };",
+              "enum class SyntheticProfile : std::uint8_t { phone, tablet, laptop, phoneTurnedFront, virtualScene };",
+              "camera source profile enum"
+          )
+          replace_once(
+              "source/darwin/device/camera/camera_source.cpp",
+              "    }\n    if (const char* control = std::getenv(syntheticControlVariable); control != nullptr) options.controlPath = control;",
+              "    case SyntheticProfile::virtualScene:\n        options.profile = uml::platform::SyntheticCameraProfile::virtualScene;\n        break;\n    }\n    if (const char* control = std::getenv(syntheticControlVariable); control != nullptr) options.controlPath = control;",
+              "camera source profile mapping"
+          )
+          replace_once(
+              "source/Kernarium/Runtime/KernariumCamera.hpp",
+              "    } else {\n        choice.invalid = true;",
+              "    } else if (text == \"synthetic:virtual-scene\") {\n        choice.synthetic = true;\n        choice.profile = uml::camera::SyntheticProfile::virtualScene;\n    } else {\n        choice.invalid = true;",
+              "virtual scene source parser"
+          )
+          virtual_profile = (
+              "    case SyntheticCameraProfile::virtualScene: {\n"
+              "        profile.model = \"RabotecVirtualScene1,1\";\n"
+              "        CameraInfo camera = lens(\"rabotec-virtual-scene\", CameraPosition::back, CameraLensKind::wide);\n"
+              "        camera.autofocus = false;\n"
+              "        camera.flash = false;\n"
+              "        camera.torch = false;\n"
+              "        camera.manualExposure = false;\n"
+              "        camera.manualFocus = false;\n"
+              "        camera.manualWhiteBalance = false;\n"
+              "        camera.rawStills = false;\n"
+              "        camera.zoomMinimum = camera.zoomMaximum = 1.0f;\n"
+              "        camera.aperture = 0;\n"
+              "        camera.minimumFocusDistanceMillimetres = 0;\n"
+              "        camera.isoMinimum = camera.isoMaximum = 0;\n"
+              "        camera.exposureMinimumNanoseconds = camera.exposureMaximumNanoseconds = 0;\n"
+              "        camera.maximumWhiteBalanceGain = 0;\n"
+              "        camera.videoFormats = {format(640, 480, 30, false), format(1280, 720, 30, false), format(1920, 1080, 30, false)};\n"
+              "        camera.stillSizes = {{640, 480}, {1280, 720}, {1920, 1080}};\n"
+              "        camera.pixelArrayWidth = 1920;\n"
+              "        camera.pixelArrayHeight = 1080;\n"
+              "        profile.cameras = {camera};\n"
+              "        profile.sets = {{0}};\n"
+              "        break;\n"
+              "    }\n"
+          )
+          replace_once(
+              "source/darwin/platform/synthetic_camera/synthetic_camera.cpp",
+              "            result.exposure = outcome.exposure;",
+              "            result.exposure = outcome.exposure;\n            if (info.identifier == \"rabotec-virtual-scene\") result.exposure = {};",
+              "virtual scene still exposure metadata"
+          )
+          replace_once(
+              "source/darwin/platform/synthetic_camera/synthetic_camera.cpp",
+              "    }\n    if (frontPresentedAt90)",
+              virtual_profile + "    }\n    if (frontPresentedAt90)",
+              "virtual scene camera profile"
+          )
+          PY
+          # Select the virtual camera before the guest runtime composes camera devices.
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("source/Kernarium/Runtime/KernariumRuntime.mm")
+          source = path.read_text()
+          needle = """    const auto choice = kernarium::camera::parseSource(
+                  std::getenv(kernarium::camera::sourceVariable));"""
+          replacement = """    const char* rabotecVirtualScene = std::getenv("RABOTEC_VIRTUAL_SCENE_CAMERA");
+              const auto choice = rabotecVirtualScene && std::strcmp(rabotecVirtualScene, "1") == 0
+                  ? kernarium::camera::parseSource("synthetic:virtual-scene")
+                  : kernarium::camera::parseSource(std::getenv(kernarium::camera::sourceVariable));"""
+          if source.count(needle) != 1:
+              raise SystemExit("Expected one camera source selection point")
+          source = source.replace(needle, replacement, 1)
+          path.write_text(source)
+          PY
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("source/Andarium/Andarium/Live/LiveRuntime.swift")
+          source = path.read_text()
+          camera_plan = """    nonisolated static func cameraReservePlan(for policy: MemoryPolicy, calibration: URL?) -> CameraReservePlan {
+                  _ = kernarium_runtime_loader_select(androidFlavor)"""
+          camera_plan_replacement = """    nonisolated static func cameraReservePlan(for policy: MemoryPolicy, calibration: URL?) -> CameraReservePlan {
+                  // Camera discovery is cached during reserve planning, before the guest starts.
+                  // Select the virtual source before the first loader call, not merely before boot.
+                  if UserDefaults.standard.bool(forKey: "rabotec.virtualSceneCamera.enabled") {
+            setenv("RABOTEC_VIRTUAL_SCENE_CAMERA", "1", 1)
+                  } else {
+            unsetenv("RABOTEC_VIRTUAL_SCENE_CAMERA")
+                  }
+                  _ = kernarium_runtime_loader_select(androidFlavor)"""
+          if source.count(camera_plan) != 1:
+              raise SystemExit("Expected one camera reserve planner entry")
+          source = source.replace(camera_plan, camera_plan_replacement, 1)
+          path.write_text(source)
+          PY
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("source/Andarium/Andarium/Live/LiveRuntime.swift")
+          source = path.read_text()
+          needle = "                                    let result = kernarium_runtime_loader_run(view, $0)"
+          replacement = """                                    // The runtime composes its camera devices during this call.
+                                    // Set the source first; changing it after boot cannot replace a live HAL.
+                                    if UserDefaults.standard.bool(forKey: "rabotec.virtualSceneCamera.enabled") {
+                                        setenv("RABOTEC_VIRTUAL_SCENE_CAMERA", "1", 1)
+                                    } else {
+                                        unsetenv("RABOTEC_VIRTUAL_SCENE_CAMERA")
+                                    }
+                                    let result = kernarium_runtime_loader_run(view, $0)"""
+          if source.count(needle) != 1:
+              raise SystemExit("Expected one runtime entry point for camera source selection")
+          source = source.replace(needle, replacement, 1)
+          if "import Darwin" not in source:
+              source = source.replace("import AndariumCore", "import Darwin\nimport AndariumCore", 1)
+          path.write_text(source)
+          PY
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("source/Andarium/Andarium/Shared/HomeSections.swift")
+          source = path.read_text()
+          start = source.index("struct CameraRow: View {")
+          marker = "\n}\n\n/// What the guest's Bluetooth"
+          end = source.index(marker, start) + 2
+          if end < 2:
+              raise SystemExit("Could not locate end of CameraRow")
+          new = """struct CameraRow: View {
+              @Environment(AppModel.self) private var model
+              @State private var virtualScenePresented = false
+
+              var body: some View {
+                  let access = model.cameraAccess
+                  VStack(spacing: 8) {
+                      OptionRow(
+                          title: CameraWords.title, symbol: "camera.fill",
+                          detail: CameraWords.detail(for: access), dimmed: access.refuses
+                      ) {
+                          Toggle(CameraWords.title, isOn: Binding(
+                              get: { model.cameraShownOn },
+                              set: { model.setCamera($0) }
+                          ))
+                          .labelsHidden()
+                          .disabled(!access.offered)
+                          .accessibilityIdentifier("home-camera-switch")
+                      }
+                      .accessibilityHint(CameraWords.hint(for: access))
+
+                      Button { virtualScenePresented = true } label: {
+                          Label("Configure virtual scene", systemImage: "view.3d")
+                              .font(.subheadline.weight(.medium))
+                              .frame(maxWidth: .infinity, alignment: .leading)
+                              .padding(.leading, 58)
+                              .padding(.vertical, 8)
+                      }
+                      .buttonStyle(.plain)
+                      .accessibilityIdentifier("home-virtual-scene")
+                  }
+                  // The producer is hosted by ScenePreview. Restore its host after an app
+                  // relaunch when the persisted virtual-camera switch is still enabled.
+                  .onAppear {
+                      if UserDefaults.standard.bool(forKey: "rabotec.virtualSceneCamera.enabled") {
+                          virtualScenePresented = true
+                      }
+                  }
+                  .sheet(isPresented: $virtualScenePresented) { VirtualSceneCamera() }
+              }
+          }"""
+          path.write_text(source[:start] + new + source[end:])
+
+          PY
+          git -C source diff --check
+
+      - name: Checkout Apple's Xcode project format tools
+        uses: actions/checkout@v4
+        with:
+          repository: apple/xcode-project-format
+          ref: 0a7242a207038472e4a36b29bffb135b94792410
+          path: formatter-source
+
+      - name: Validate and format Xcode project
         run: |
-          set -euxo pipefail
+          swift build --package-path formatter-source --configuration release --product xcprojformatter
+          formatter="$GITHUB_WORKSPACE/formatter-source/.build/release/xcprojformatter"
+          "$formatter" --update source/Andarium/Andarium.xcodeproj
+          "$formatter" source/Andarium/Andarium.xcodeproj | diff -u source/Andarium/Andarium.xcodeproj/project.xcproj -
+          xcodebuild -list -project source/Andarium/Andarium.xcodeproj
+
+      - name: Install build tools
+        run: |
+          brew install cmake ninja meson pkg-config autoconf automake gettext libtool gperf groff python@3.12 librsvg
+          echo "$(brew --prefix python@3.12)/bin" >> "$GITHUB_PATH"
+          echo "$(brew --prefix gettext)/bin" >> "$GITHUB_PATH"
+          brew link --force gettext
           xcodebuild -version
-          swift --version
-          test -d source/Andarium/Andarium.xcodeproj
+          major="$(xcodebuild -version | awk '/^Xcode / { split($2, v, "."); print v[1] }')"
+          if [ "$major" -lt 27 ]; then
+            echo "The pinned upstream source requires Xcode 27 or newer; found Xcode $major" >&2
+            exit 1
+          fi
+          xcodebuild -downloadComponent MetalToolchain
+          python3 --version
+          MESA_VENV="$RUNNER_TEMP/mesa-build-venv"
+          "$(brew --prefix python@3.12)/bin/python3.12" -m venv "$MESA_VENV"
+          "$MESA_VENV/bin/python" -m pip install --upgrade pip
+          "$MESA_VENV/bin/python" -m pip install mako packaging pyyaml
+          echo "UML_MESA_PYTHON=$MESA_VENV/bin/python" >> "$GITHUB_ENV"
+          cmake --version
+          ninja --version
+
+      - name: Download pinned upstream runtime artifacts
+        env:
+          PREBUILT: ${{ runner.temp }}/appledroid-upstream-prebuilt
+        run: |
+          set -euo pipefail
+          mkdir -p "$PREBUILT" source/.build/kernel/artifacts
+          base="https://github.com/imxieyi/Kernarium/releases/download/andarium-1.3"
+          curl -fL --retry 5 "$base/android-6.18-arm64-4k-20261213-k61867r2-android-arm64.tar.gz" -o "$PREBUILT/kernel.tar.gz"
+          curl -fL --retry 5 "$base/lineage24-mainline6.18-4k-20261214-los24-r39.tar.gz" -o "$PREBUILT/android-release.tar.gz"
+          curl -fL --retry 5 "$base/lineage24-mainline6.18-4k-20261214-los24-r39-aot.tar.gz" -o "$PREBUILT/android-aot.tar.gz"
+          printf '%s  %s\n' 'd1f2a03df395d528777b5b27108cddfade53f17ffc939dbb902a1aac9a0b0eee' "$PREBUILT/kernel.tar.gz" | shasum -a 256 -c -
+          printf '%s  %s\n' 'a582da30c0959f20a898adb488bb3ec63cd4c6ead4516b1ee4e8b30dbd9e483d' "$PREBUILT/android-release.tar.gz" | shasum -a 256 -c -
+          printf '%s  %s\n' 'db2fe32e7d048d72fcbe4980aa557b2ada9e11ccc1563634557d0f972cd92c74' "$PREBUILT/android-aot.tar.gz" | shasum -a 256 -c -
+          tar -xzf "$PREBUILT/kernel.tar.gz" -C source/.build/kernel/artifacts
+          tar -xzf "$PREBUILT/android-release.tar.gz" -C "$PREBUILT"
+          tar -xzf "$PREBUILT/android-aot.tar.gz" -C "$PREBUILT"
+          python3 source/android/lineage-24/tools/install-release.py \
+            --source "$PREBUILT/lineage24-mainline6.18-4k-20261214-los24-r39" \
+            --aot-artifact "$PREBUILT/lineage24-mainline6.18-4k-20261214-los24-r39-aot"
+
+      - name: Prepare pinned dependency sources
+        working-directory: source
+        run: |
+          dependencies/prepare.sh --product apple-gpu-vulkan-experiment
+          dependencies/prepare.sh --product ios-network
+
+      - name: Build iOS dependency prefixes
+        working-directory: source
+        run: |
+          dependencies/build-apple-gpu.sh --platform ios --jobs 4
+          dependencies/build-ios-network.sh --platform ios --jobs 4
+
+      - name: Build Android runtime and package frameworks
+        working-directory: source
+        run: |
+          cmake --preset kernarium-ios-device-android
+          cmake --build --preset kernarium-ios-device-android --parallel 4
+          Kernarium/scripts/package-ios-frameworks.sh --runtimes android
+          python3 Andarium/scripts/stage-system-image.py
+
+      - name: Resolve Xcode packages
+        working-directory: source
+        run: |
+          xcodebuild -resolvePackageDependencies \
+            -project Andarium/Andarium.xcodeproj -scheme AppleDroid
+
+      - name: Archive unsigned app
+        working-directory: source
+        env:
+          ARCHIVE_PATH: ${{ runner.temp }}/RABOTEC-AppleDroid.xcarchive
+        run: |
+          xcodebuild archive \
+            -project Andarium/Andarium.xcodeproj \
+            -scheme AppleDroid \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$ARCHIVE_PATH" \
+            APP_ICON_NAME=RabotecAppIcon \
+            CODE_SIGNING_ALLOWED=NO \
+            INFOPLIST_KEY_CFBundleDisplayName=AppleDroid \
+            INFOPLIST_KEY_CFBundleName=AppleDroid \
+            PRODUCT_BUNDLE_IDENTIFIER=com.rabotec.appledroid \
+            CURRENT_PROJECT_VERSION=22
+          mkdir -p "${{ runner.temp }}/ipa/Payload"
+          ditto "$ARCHIVE_PATH/Products/Applications/AppleDroid.app" \
+            "${{ runner.temp }}/ipa/Payload/AppleDroid.app"
+          cd "${{ runner.temp }}/ipa"
+          /usr/bin/ditto -c -k --sequesterRsrc --keepParent Payload "${{ runner.temp }}/RABOTEC-AppleDroid-unsigned.ipa"
+          IPA="${{ runner.temp }}/RABOTEC-AppleDroid-unsigned.ipa"
+          unzip -t "$IPA"
+          VERIFY_DIR="${{ runner.temp }}/ipa-verify"
+          mkdir -p "$VERIFY_DIR"
+          ditto -x -k "$IPA" "$VERIFY_DIR"
+          APP="$VERIFY_DIR/Payload/AppleDroid.app"
+          PLIST="$APP/Info.plist"
+          test -d "$APP"
+          test -f "$PLIST"
+          BUNDLE_ID=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$PLIST")
+          DISPLAY_NAME=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$PLIST")
+          BUNDLE_NAME=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleName' "$PLIST")
+          EXECUTABLE=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$PLIST")
+          test "$BUNDLE_ID" = "com.rabotec.appledroid"
+          test "$DISPLAY_NAME" = "AppleDroid"
+          test "$BUNDLE_NAME" = "AppleDroid"
+          test -x "$APP/$EXECUTABLE"
+          echo "Verified bundle: $BUNDLE_ID"
+          echo "Verified display name: $DISPLAY_NAME"
+          echo "Verified bundle name: $BUNDLE_NAME"
+          echo "Verified executable: $EXECUTABLE"
+          shasum -a 256 "$IPA"
+
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: RABOTEC-AppleDroid-unsigned-IPA
+          path: ${{ runner.temp }}/RABOTEC-AppleDroid-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
