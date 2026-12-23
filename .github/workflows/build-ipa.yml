@@ -304,6 +304,64 @@ jobs:
               raise SystemExit("Expected one uml_synthetic_camera declaration")
           path.write_text(source.replace(old, new, 1))
           PY
+          # Select the virtual camera before the guest runtime composes camera devices.
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("source/Kernarium/Runtime/KernariumRuntime.mm")
+          source = path.read_text()
+          needle = """    const auto choice = kernarium::camera::parseSource(
+        std::getenv(kernarium::camera::sourceVariable));"""
+          replacement = """    const char* rabotecVirtualScene = std::getenv("RABOTEC_VIRTUAL_SCENE_CAMERA");
+    const auto choice = rabotecVirtualScene && std::strcmp(rabotecVirtualScene, "1") == 0
+        ? kernarium::camera::parseSource("synthetic:phone")
+        : kernarium::camera::parseSource(std::getenv(kernarium::camera::sourceVariable));"""
+          if source.count(needle) != 1:
+              raise SystemExit("Expected one camera source selection point")
+          source = source.replace(needle, replacement, 1)
+          path.write_text(source)
+          PY
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("source/Andarium/Andarium/Live/LiveRuntime.swift")
+          source = path.read_text()
+          needle = "                                    let result = kernarium_runtime_loader_run(view, $0)"
+          replacement = """                                    // The runtime composes its camera devices during this call.
+                                    // Set the source first; changing it after boot cannot replace a live HAL.
+                                    if UserDefaults.standard.bool(forKey: "rabotec.virtualSceneCamera.enabled") {
+                                        setenv("RABOTEC_VIRTUAL_SCENE_CAMERA", "1", 1)
+                                    } else {
+                                        unsetenv("RABOTEC_VIRTUAL_SCENE_CAMERA")
+                                    }
+                                    let result = kernarium_runtime_loader_run(view, $0)"""
+          if source.count(needle) != 1:
+              raise SystemExit("Expected one runtime entry point for camera source selection")
+          source = source.replace(needle, replacement, 1)
+          if "import Darwin" not in source:
+              source = source.replace("import AndariumCore", "import Darwin\\nimport AndariumCore", 1)
+          path.write_text(source)
+          PY
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("source/Andarium/Andarium/Shared/VirtualSceneCamera.swift")
+          source = path.read_text()
+          source = source.replace(
+              "    @Environment(\\.dismiss) private var dismiss",
+              "    @Environment(\\.dismiss) private var dismiss\\n    @AppStorage(\"rabotec.virtualSceneCamera.enabled\") private var virtualCameraEnabled = false",
+              1
+          )
+          source = source.replace(
+              "                HStack(spacing: 12) {",
+              """                Toggle("Use as Android camera", isOn: $virtualCameraEnabled)
+                    .font(.subheadline.weight(.medium))
+                    .tint(.green)
+
+                HStack(spacing: 12) {""",
+              1
+          )
+          source = source.replace("        private weak var view: SCNView?", "        private var view: SCNView?")
+          source = source.replace("            guard let view, view.window != nil else { return }", "            guard let view else { return }")
+          path.write_text(source)
+          PY
           python3 - <<'PY'
           from pathlib import Path
           path = Path("source/Andarium/Andarium/Shared/HomeSections.swift")
