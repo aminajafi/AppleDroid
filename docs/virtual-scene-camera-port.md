@@ -20,6 +20,8 @@ For every negotiated stream size, the workflow transforms the 1280x720 scene fra
 
 The source is selected before camera discovery using the persisted `rabotec.virtualSceneCamera.enabled` setting. The runtime receives `synthetic:virtual-scene`, not the generic phone profile.
 
+Scene timestamps are produced with `DispatchTime.now().uptimeNanoseconds`. This is the nanosecond form of Apple's Mach absolute-time clock; the pinned Kernarium camera session uses `clock_gettime_nsec_np(CLOCK_UPTIME_RAW)`, which Apple documents as the equivalent nanosecond clock. This keeps scene-frame timestamps in the same host monotonic clock domain as `CameraSession::now()`.
+
 ## Integration boundaries and known limitations
 
 - The camera transport and session lifecycle are still provided by the upstream synthetic-camera session implementation. A fully independent `uml::platform::Camera` / `CameraSession` backend remains a future refactor if required.
