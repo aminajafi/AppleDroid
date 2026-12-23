@@ -201,6 +201,49 @@ jobs:
           cp "$GITHUB_WORKSPACE/patches/virtual_scene_frame_bridge.cpp" source/darwin/device/camera/virtual_scene_frame_bridge.cpp
           python3 - <<'PY'
           from pathlib import Path
+          path = Path("source/darwin/platform/synthetic_camera/synthetic_camera.cpp")
+          source = path.read_text()
+          include = '#include "virtual_scene_frame_bridge.h"\\n'
+          if include not in source:
+              source = source.replace('#include "synthetic_camera.hpp"\\n', '#include "synthetic_camera.hpp"\\n' + include, 1)
+          marker = '        delegate_.cameraFrame(camera, std::move(frame));'
+          injected = '''        // Prefer the live SceneKit frame when the virtual-scene mailbox has
+        // a frame of exactly the guest-requested size. The copied planes own
+        // their storage for the complete CameraFrame lifetime.
+        {
+            std::vector<std::uint8_t> luma(std::size_t(frame.width) * frame.height);
+            std::vector<std::uint8_t> chroma(std::size_t(frame.width) * (frame.height / 2));
+            std::size_t yStride = 0, uvStride = 0;
+            std::uint32_t width = 0, height = 0;
+            std::uint64_t timestamp = 0, sequence = 0;
+            if (kernarium_virtual_scene_copy_latest_nv12(
+                    luma.data(), luma.size(), &yStride,
+                    chroma.data(), chroma.size(), &uvStride,
+                    &width, &height, &timestamp, &sequence) == 0 &&
+                width == frame.width && height == frame.height &&
+                yStride == width && uvStride == width) {
+                struct SceneFrameStorage {
+                    std::vector<std::uint8_t> y;
+                    std::vector<std::uint8_t> uv;
+                };
+                auto storage = std::make_shared<SceneFrameStorage>();
+                storage->y = std::move(luma);
+                storage->uv = std::move(chroma);
+                frame.luma = storage->y;
+                frame.chroma = storage->uv;
+                frame.lumaStride = yStride;
+                frame.chromaStride = uvStride;
+                frame.owner = storage;
+                if (timestamp != 0) frame.timestampNanoseconds = timestamp;
+            }
+        }
+        delegate_.cameraFrame(camera, std::move(frame));'''
+          if source.count(marker) != 1:
+              raise SystemExit(f"Expected one synthetic frame delivery point, found {source.count(marker)}")
+          path.write_text(source.replace(marker, injected, 1))
+          PY
+          python3 - <<'PY'
+          from pathlib import Path
           path = Path("source/darwin/device/camera/CMakeLists.txt")
           source = path.read_text()
           old = "add_library(uml_camera_source STATIC camera_source.cpp)"
