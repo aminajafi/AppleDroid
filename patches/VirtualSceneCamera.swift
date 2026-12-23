@@ -272,6 +272,7 @@ private struct ScenePreview: UIViewRepresentable {
         coordinator.detach(uiView)
     }
 
+    @MainActor
     final class Coordinator: NSObject {
         static let shared = Coordinator()
 
