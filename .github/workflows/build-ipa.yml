@@ -343,8 +343,7 @@ jobs:
               raise SystemExit("Expected one uml_synthetic_camera declaration")
           path.write_text(source.replace(old, new, 1))
           PY
-          # Give the virtual scene its own single back-camera profile. It shares the
-          # platform CameraSession machinery, but never exposes the synthetic test chart.
+          # Give the virtual scene its own single back-camera profile.
           python3 - <<'PY'
           from pathlib import Path
 
@@ -358,8 +357,8 @@ jobs:
 
           replace_once(
               "source/darwin/platform/synthetic_camera/synthetic_camera.hpp",
-              "    laptop,\\n};",
-              "    laptop,\\n    virtualScene,\\n};",
+              "    laptop,\n};",
+              "    laptop,\n    virtualScene,\n};",
               "synthetic profile enum"
           )
           replace_once(
@@ -370,49 +369,46 @@ jobs:
           )
           replace_once(
               "source/darwin/device/camera/camera_source.cpp",
-              "    }\\n    if (const char* control = std::getenv(syntheticControlVariable); control != nullptr) options.controlPath = control;",
-              "    case SyntheticProfile::virtualScene:\\n        options.profile = uml::platform::SyntheticCameraProfile::virtualScene;\\n        break;\\n    }\\n    if (const char* control = std::getenv(syntheticControlVariable); control != nullptr) options.controlPath = control;",
+              "    }\n    if (const char* control = std::getenv(syntheticControlVariable); control != nullptr) options.controlPath = control;",
+              "    case SyntheticProfile::virtualScene:\n        options.profile = uml::platform::SyntheticCameraProfile::virtualScene;\n        break;\n    }\n    if (const char* control = std::getenv(syntheticControlVariable); control != nullptr) options.controlPath = control;",
               "camera source profile mapping"
           )
           replace_once(
               "source/Kernarium/Runtime/KernariumCamera.hpp",
-              "    } else {\\n        choice.invalid = true;",
-              "    } else if (text == \\"synthetic:virtual-scene\\") {\\n        choice.synthetic = true;\\n        choice.profile = uml::camera::SyntheticProfile::virtualScene;\\n    } else {\\n        choice.invalid = true;",
+              "    } else {\n        choice.invalid = true;",
+              "    } else if (text == \"synthetic:virtual-scene\") {\n        choice.synthetic = true;\n        choice.profile = uml::camera::SyntheticProfile::virtualScene;\n    } else {\n        choice.invalid = true;",
               "virtual scene source parser"
+          )
+          virtual_profile = (
+              "    case SyntheticCameraProfile::virtualScene: {\n"
+              "        profile.model = \"RabotecVirtualScene1,1\";\n"
+              "        CameraInfo camera = lens(\"rabotec-virtual-scene\", CameraPosition::back, CameraLensKind::wide);\n"
+              "        camera.autofocus = false;\n"
+              "        camera.flash = false;\n"
+              "        camera.torch = false;\n"
+              "        camera.manualExposure = false;\n"
+              "        camera.manualFocus = false;\n"
+              "        camera.manualWhiteBalance = false;\n"
+              "        camera.rawStills = false;\n"
+              "        camera.zoomMinimum = camera.zoomMaximum = 1.0f;\n"
+              "        camera.aperture = 0;\n"
+              "        camera.minimumFocusDistanceMillimetres = 0;\n"
+              "        camera.isoMinimum = camera.isoMaximum = 0;\n"
+              "        camera.exposureMinimumNanoseconds = camera.exposureMaximumNanoseconds = 0;\n"
+              "        camera.maximumWhiteBalanceGain = 0;\n"
+              "        camera.videoFormats = {format(640, 480, 30, false), format(1280, 720, 30, false), format(1920, 1080, 30, false)};\n"
+              "        camera.stillSizes = {{640, 480}, {1280, 720}, {1920, 1080}};\n"
+              "        camera.pixelArrayWidth = 1920;\n"
+              "        camera.pixelArrayHeight = 1080;\n"
+              "        profile.cameras = {camera};\n"
+              "        profile.sets = {{0}};\n"
+              "        break;\n"
+              "    }\n"
           )
           replace_once(
               "source/darwin/platform/synthetic_camera/synthetic_camera.cpp",
-              "    }\\n    if (frontPresentedAt90)",
-              """    case SyntheticCameraProfile::virtualScene: {
-          profile.model = "RabotecVirtualScene1,1";
-          CameraInfo camera = lens("rabotec-virtual-scene", CameraPosition::back, CameraLensKind::wide);
-          camera.autofocus = false;
-          camera.flash = false;
-          camera.torch = false;
-          camera.manualExposure = false;
-          camera.manualFocus = false;
-          camera.manualWhiteBalance = false;
-          camera.rawStills = false;
-          camera.zoomMinimum = camera.zoomMaximum = 1.0f;
-          camera.aperture = 0;
-          camera.minimumFocusDistanceMillimetres = 0;
-          camera.isoMinimum = camera.isoMaximum = 0;
-          camera.exposureMinimumNanoseconds = camera.exposureMaximumNanoseconds = 0;
-          camera.maximumWhiteBalanceGain = 0;
-          camera.videoFormats = {
-              format(640, 480, 30, false),
-              format(1280, 720, 30, false),
-              format(1920, 1080, 30, false)
-          };
-          camera.stillSizes = {{640, 480}, {1280, 720}, {1920, 1080}};
-          camera.pixelArrayWidth = 1920;
-          camera.pixelArrayHeight = 1080;
-          profile.cameras = {camera};
-          profile.sets = {{0}};
-          break;
-      }
-      }
-      if (frontPresentedAt90)""",
+              "    }\n    if (frontPresentedAt90)",
+              virtual_profile + "    }\n    if (frontPresentedAt90)",
               "virtual scene camera profile"
           )
           PY
