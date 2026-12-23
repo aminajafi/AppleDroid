@@ -11,15 +11,22 @@ permissions:
 
 jobs:
   build:
-    name: Verify IPA workflow runner startup
+    name: Verify IPA workflow checkout and runner
     runs-on: xcode-27
     timeout-minutes: 350
     steps:
-      - name: Checkout
+      - name: Checkout AppleDroid
         uses: actions/checkout@v4
+      - name: Checkout pinned upstream Kernarium source
+        uses: actions/checkout@v4
+        with:
+          repository: imxieyi/Kernarium
+          ref: andarium-1.3
+          path: source
+          fetch-depth: 0
       - name: Verify Xcode and Swift
         run: |
           set -euxo pipefail
           xcodebuild -version
           swift --version
-          uname -a
+          test -d source/Andarium/Andarium.xcodeproj
