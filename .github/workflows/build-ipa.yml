@@ -179,11 +179,10 @@ jobs:
                   if updated != original:
                       catalog.write_text(updated)
 
+          PY
           python3 "$GITHUB_WORKSPACE/scripts/stage_brand_assets.py" \
             --branding "$GITHUB_WORKSPACE/branding" \
             --assets "$GITHUB_WORKSPACE/source/Andarium/Andarium/Shared/Assets.xcassets"
-
-          PY
           git -C source diff --check
           git -C source status --short
 
