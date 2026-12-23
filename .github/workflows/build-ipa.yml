@@ -326,6 +326,15 @@ jobs:
               "            )\n"
               "            .accessibilityHidden(true)\n"
               "    }\n"
+              "}\n\n"
+              "extension Color {\n"
+              "    init(hex: UInt32) {\n"
+              "        self.init(\n"
+              "            red: Double((hex >> 16) & 0xFF) / 255,\n"
+              "            green: Double((hex >> 8) & 0xFF) / 255,\n"
+              "            blue: Double(hex & 0xFF) / 255\n"
+              "        )\n"
+              "    }\n"
               "}\n"
           )
 
