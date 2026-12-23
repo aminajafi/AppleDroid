@@ -336,11 +336,6 @@ private struct ScenePreview: UIViewRepresentable {
             if isPublishing { startDisplayLink() }
         }
 
-        deinit {
-            displayLink?.invalidate()
-            NotificationCenter.default.removeObserver(self)
-        }
-
         @objc private func publishFrame() {
             guard isPublishing, let view else { return }
             let width = 1280
