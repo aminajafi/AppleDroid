@@ -16,12 +16,32 @@ struct VirtualSceneCamera: View {
     @State private var cameraYaw: Float = 0
     @State private var cameraPitch: Float = 0
     @State private var placementSurface: PlacementSurface = .back
+    @State private var lastDragTranslation = CGSize.zero
     @State private var scene = Self.makeScene()
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 14) {
                 ScenePreview(scene: scene, cameraPosition: cameraPosition, yaw: cameraYaw, pitch: cameraPitch)
+                    .simultaneousGesture(
+                        DragGesture(minimumDistance: 8)
+                            .onChanged { value in
+                                let dx = Float(value.translation.width - lastDragTranslation.width) * 0.004
+                                let dy = Float(value.translation.height - lastDragTranslation.height) * 0.004
+                                lastDragTranslation = value.translation
+                                cameraYaw -= dx
+                                cameraPitch = min(max(cameraPitch - dy, -0.9), 0.9)
+                            }
+                            .onEnded { _ in lastDragTranslation = .zero }
+                    )
+                    .overlay(alignment: .bottomTrailing) {
+                        Text("Swipe to look around")
+                            .font(.caption2.weight(.medium))
+                            .padding(8)
+                            .background(.ultraThinMaterial, in: Capsule())
+                            .padding(10)
+                            .allowsHitTesting(false)
+                    }
                     .clipShape(RoundedRectangle(cornerRadius: 18))
                     .overlay(alignment: .topLeading) {
                         Label("VIRTUAL SCENE", systemImage: "view.3d")
@@ -82,13 +102,6 @@ struct VirtualSceneCamera: View {
             .onChange(of: selectedPhotos) { _, items in
                 Task { await importImages(items) }
             }
-            .onKeyPress("w") { moveButtonAction(forward: 0.3); return .handled }
-            .onKeyPress("s") { moveButtonAction(forward: -0.3); return .handled }
-            .onKeyPress("a") { moveButtonAction(strafe: -0.3); return .handled }
-            .onKeyPress("d") { moveButtonAction(strafe: 0.3); return .handled }
-            .onKeyPress("q") { cameraYaw -= 0.12; return .handled }
-            .onKeyPress("e") { cameraYaw += 0.12; return .handled }
-            .focusable()
         }
     }
 
