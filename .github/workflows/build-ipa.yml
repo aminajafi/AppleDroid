@@ -24,6 +24,162 @@ jobs:
           ref: andarium-1.3
           path: source
           fetch-depth: 0
+      - name: Verify and apply Manual GPS patch
+        run: |
+          git -C source apply --check "$GITHUB_WORKSPACE/patches/manual-gps.patch"
+          git -C source apply "$GITHUB_WORKSPACE/patches/manual-gps.patch"
+          git -C source diff --check
+          # Xcode 27.1 SDK does not expose CMMotionManager.authorizationStatus.
+          # Remove only the executable optional authorization-status query.
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("source/Andarium/Andarium/Live/MotionSensors.swift")
+          lines = path.read_text().splitlines(keepends=True)
+          matches = [
+              i for i, line in enumerate(lines)
+              if "if #available" in line and "CMMotionManager.authorizationStatus" in line
+          ]
+          if len(matches) != 1:
+              raise SystemExit(f"Expected one executable CoreMotion authorization query, found {len(matches)}")
+          del lines[matches[0]]
+          path.write_text("".join(lines))
+          PY
+          # Replace the upstream OS name in Android Setup Wizard resources before image staging.
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("source/android/lineage-24/overlay/overlay/packages/apps/SetupWizard/app/src/main/res/values/strings.xml")
+          content = path.read_text()
+          replacements = [
+              ('<string name="os_name">Andarium</string>', '<string name="os_name">AppleDroid</string>'),
+              ('<string name="setup_services">Andarium features</string>', '<string name="setup_services">AppleDroid features</string>'),
+              ('Updates Andarium Recovery', 'Updates AppleDroid Recovery'),
+              ('Update Andarium Recovery', 'Update AppleDroid Recovery'),
+          ]
+          for old, new in replacements:
+              expected = 2 if old == 'Update Andarium Recovery' else 1
+              count = content.count(old)
+              if count != expected:
+                  raise SystemExit(f"Expected {expected} Android branding occurrence(s) for {old!r}, found {count}")
+              content = content.replace(old, new)
+          path.write_text(content)
+          PY
+
+          # Apply the RABOTEC AppleDroid product layer without relying on indentation.
+          python3 - <<'PY'
+          from pathlib import Path
+          import shutil
+          import re
+
+          app = Path("source/Andarium/Andarium/Shared/AndariumApp.swift")
+          source = app.read_text()
+          marker = "case .home:"
+          target = "HomeView(hints: entry.hints)"
+          if source.count(marker) != 1:
+              raise SystemExit(f"Expected one RootView home case, found {source.count(marker)}")
+          position = source.index(marker)
+          target_position = source.find(target, position)
+          next_case = source.find("case .", position + len(marker))
+          if target_position < 0 or (next_case >= 0 and target_position > next_case):
+              raise SystemExit("Could not locate HomeView call inside RootView home case")
+          source = source[:target_position] + "RabotecHomeGate(hints: entry.hints)" + source[target_position + len(target):]
+          app.write_text(source)
+
+          home = Path("source/Andarium/Andarium/Shared/HomeView.swift")
+          source = home.read_text()
+          old_title = '.navigationTitle("Andarium")'
+          if source.count(old_title) != 1:
+              raise SystemExit(f"Expected one Home navigation title, found {source.count(old_title)}")
+          home.write_text(source.replace(old_title, '.navigationTitle("AppleDroid")', 1))
+
+          # Give the Xcode app target, scheme and produced .app bundle an independent identity.
+          project = Path("source/Andarium/Andarium.xcodeproj/project.xcproj")
+          config = project.read_text()
+          replacements = [
+              ('"name": "Andarium",', '"name": "AppleDroid",', 1),
+              ('"product": "Products/Andarium.app",', '"product": "Products/AppleDroid.app",', 1),
+              ('"test-host-target": "Andarium",', '"test-host-target": "AppleDroid",', 1),
+              ('        "Andarium",', '        "AppleDroid",', 2),
+              ('"PRODUCT_BUNDLE_IDENTIFIER": "com.imxieyi.andarium$(BUNDLE_IDENTIFIER_SUFFIX)",', '"PRODUCT_BUNDLE_IDENTIFIER": "com.rabotec.appledroid",', 1),
+              ('"INFOPLIST_KEY_CFBundleDisplayName": "Andarium",', '"INFOPLIST_KEY_CFBundleDisplayName": "RABOTEC AppleDroid",', 2),
+              ('"TEST_HOST": "$(BUILT_PRODUCTS_DIR)/Andarium.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Andarium",', '"TEST_HOST": "$(BUILT_PRODUCTS_DIR)/AppleDroid.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/AppleDroid",', 1),
+              ('"TEST_TARGET_NAME": "Andarium",', '"TEST_TARGET_NAME": "AppleDroid",', 1),
+          ]
+          config, membership_count = re.subn(
+              r'("target-membership"\s*:\s*\[\s*)"Andarium"',
+              r'\1"AppleDroid"',
+              config,
+          )
+          if membership_count != 4:
+              raise SystemExit(f"Expected four app target memberships, found {membership_count}")
+          config, resource_count = re.subn(r'"Andarium/resources"', '"AppleDroid/resources"', config)
+          if resource_count != 10:
+              raise SystemExit(f"Expected ten app resource memberships, found {resource_count}")
+          config, embed_count = re.subn(
+              r'"Andarium/copy/Embed Frameworks"', '"AppleDroid/copy/Embed Frameworks"', config
+          )
+          if embed_count != 3:
+              raise SystemExit(f"Expected three app framework embed references, found {embed_count}")
+          config, product_ref_count = config.replace(
+              '"<PRODUCTS>/Andarium.app"', '"<PRODUCTS>/AppleDroid.app"'
+          ), config.count('"<PRODUCTS>/Andarium.app"')
+          if product_ref_count != 1:
+              raise SystemExit(f"Expected one app product reference, found {product_ref_count}")
+          for old, new, expected in replacements:
+              actual = config.count(old)
+              if actual != expected:
+                  raise SystemExit(f"Project identity migration expected {expected} matches for {old!r}, found {actual}")
+              config = config.replace(old, new, expected)
+          config = config.replace("Andarium uses ", "AppleDroid uses ")
+          project.write_text(config)
+
+          scheme_dir = Path("source/Andarium/Andarium.xcodeproj/xcshareddata/xcschemes")
+          scheme = scheme_dir / "Andarium.xcscheme"
+          scheme_text = scheme.read_text()
+          for old, new, expected in [
+              ('BuildableName = "Andarium.app"', 'BuildableName = "AppleDroid.app"', 2),
+              ('BlueprintName = "Andarium"', 'BlueprintName = "AppleDroid"', 2),
+          ]:
+              if scheme_text.count(old) != expected:
+                  raise SystemExit(f"Scheme migration expected {expected} matches for {old!r}")
+              scheme_text = scheme_text.replace(old, new)
+          (scheme_dir / "AppleDroid.xcscheme").write_text(scheme_text)
+          scheme.unlink()
+
+          shutil.copyfile(
+              Path("branding/RabotecOnboarding.swift"),
+              Path("source/Andarium/Andarium/Shared/RabotecOnboarding.swift"),
+          )
+
+          # Replace the upstream product name only in user-visible Swift string
+          # literals and localization catalogs. Keep module, target, and runtime
+          # identifiers intact so the upstream build graph remains valid.
+          import re
+          app_sources = Path("source/Andarium/Andarium")
+          literal = re.compile(r'"(?:\\.|[^"\\])*"')
+          for swift in app_sources.rglob("*.swift"):
+              original = swift.read_text()
+              updated = literal.sub(
+                  lambda match: match.group(0).replace("Andarium", "AppleDroid"),
+                  original,
+              )
+              if updated != original:
+                  swift.write_text(updated)
+
+          localization = Path("source/Andarium/Localization")
+          if localization.exists():
+              for catalog in localization.rglob("*.xcstrings"):
+                  original = catalog.read_text()
+                  updated = original.replace("Andarium", "AppleDroid").replace("andarium", "AppleDroid")
+                  if updated != original:
+                      catalog.write_text(updated)
+
+          PY
+          python3 "$GITHUB_WORKSPACE/scripts/stage_brand_assets.py" \
+            --branding "$GITHUB_WORKSPACE/branding" \
+            --assets "$GITHUB_WORKSPACE/source/Andarium/Andarium/Shared/Assets.xcassets"
+          git -C source diff --check
+          git -C source status --short
+
       - name: Verify Xcode and Swift
         run: |
           set -euxo pipefail
