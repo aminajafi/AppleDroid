@@ -102,7 +102,7 @@ jobs:
               raise SystemExit(f"Expected one Home navigation title, found {source.count(old_title)}")
           home.write_text(source.replace(old_title, '.navigationTitle("AppleDroid")', 1))
 
-          # Give the Xcode app target, scheme and produced .app bundle an independent identity.
+          # Give the Xcode project, targets, schemes, Swift package and .app bundle an independent AppleDroid identity.
           project = Path("source/Andarium/Andarium.xcodeproj/project.xcproj")
           config = project.read_text()
           replacements = [
@@ -114,6 +114,12 @@ jobs:
               ('"INFOPLIST_KEY_CFBundleDisplayName": "Andarium",', '"INFOPLIST_KEY_CFBundleDisplayName": "AppleDroid",', 2),
               ('"TEST_HOST": "$(BUILT_PRODUCTS_DIR)/Andarium.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Andarium",', '"TEST_HOST": "$(BUILT_PRODUCTS_DIR)/AppleDroid.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/AppleDroid",', 1),
               ('"TEST_TARGET_NAME": "Andarium",', '"TEST_TARGET_NAME": "AppleDroid",', 1),
+              ('"PRODUCT_BUNDLE_IDENTIFIER": "com.imxieyi.AndariumTests",', '"PRODUCT_BUNDLE_IDENTIFIER": "com.rabotec.appledroid.tests",', 1),
+              ('"PRODUCT_BUNDLE_IDENTIFIER": "com.imxieyi.AndariumUITests",', '"PRODUCT_BUNDLE_IDENTIFIER": "com.rabotec.appledroid.uitests",', 1),
+              ('"PRODUCT_BUNDLE_IDENTIFIER": "com.imxieyi.AndariumPreview",', '"PRODUCT_BUNDLE_IDENTIFIER": "com.rabotec.appledroid.preview",', 1),
+              ('"PRODUCT_BUNDLE_IDENTIFIER": "com.imxieyi.AndariumPreviewUITests",', '"PRODUCT_BUNDLE_IDENTIFIER": "com.rabotec.appledroid.preview.uitests",', 1),
+              ('"product-name": "AndariumCore",', '"product-name": "AppleDroidCore",', 3),
+              ('"product-name": "AndariumCoreTestSupport",', '"product-name": "AppleDroidCoreTestSupport",', 2),
           ]
           config, membership_count = re.subn(
               r'("target-membership"\s*:\s*\[\s*)"Andarium"',
@@ -140,21 +146,117 @@ jobs:
               if actual != expected:
                   raise SystemExit(f"Project identity migration expected {expected} matches for {old!r}, found {actual}")
               config = config.replace(old, new, expected)
+          # Rename test and preview target/product names without breaking folder paths on disk.
+          for target_old, target_new in [
+              ("AndariumPreviewUITests", "AppleDroidPreviewUITests"),
+              ("AndariumPreview", "AppleDroidPreview"),
+              ("AndariumUITests", "AppleDroidUITests"),
+              ("AndariumTests", "AppleDroidTests"),
+          ]:
+              config = config.replace(f'"name": "{target_old}"', f'"name": "{target_new}"')
+              config = config.replace(f'"product": "Products/{target_old}.', f'"product": "Products/{target_new}.')
+              config = config.replace(f'"<PRODUCTS>/{target_old}.', f'"<PRODUCTS>/{target_new}.')
+              config = config.replace(f'"{target_old}/resources"', f'"{target_new}/resources"')
+              config = config.replace(f'"test-host-target": "{target_old}"', f'"test-host-target": "{target_new}"')
+              config = config.replace(f'"TEST_TARGET_NAME": "{target_old}"', f'"TEST_TARGET_NAME": "{target_new}"')
+              config = re.sub(
+                  rf'("target-membership"\s*:\s*\[\s*(?:"[^"]+",\s*)*)"{target_old}"',
+                  rf'\1"{target_new}"',
+                  config,
+              )
+              config = re.sub(rf'(^\s*)"{target_old}",', rf'\1"{target_new}",', config, flags=re.MULTILINE)
           config = config.replace("Andarium uses ", "AppleDroid uses ")
           project.write_text(config)
 
           scheme_dir = Path("source/Andarium/Andarium.xcodeproj/xcshareddata/xcschemes")
-          scheme = scheme_dir / "Andarium.xcscheme"
-          scheme_text = scheme.read_text()
-          for old, new, expected in [
-              ('BuildableName = "Andarium.app"', 'BuildableName = "AppleDroid.app"', 2),
-              ('BlueprintName = "Andarium"', 'BlueprintName = "AppleDroid"', 2),
+          for old_name, new_name in [
+              ("Andarium.xcscheme", "AppleDroid.xcscheme"),
+              ("AndariumAltStore.xcscheme", "AppleDroidAltStore.xcscheme"),
+              ("AndariumPreview.xcscheme", "AppleDroidPreview.xcscheme"),
           ]:
-              if scheme_text.count(old) != expected:
-                  raise SystemExit(f"Scheme migration expected {expected} matches for {old!r}")
-              scheme_text = scheme_text.replace(old, new)
-          (scheme_dir / "AppleDroid.xcscheme").write_text(scheme_text)
-          scheme.unlink()
+              scheme = scheme_dir / old_name
+              if not scheme.exists():
+                  raise SystemExit(f"Missing expected scheme {scheme}")
+              text = scheme.read_text()
+              text = text.replace("container:Andarium.xcodeproj", "container:AppleDroid.xcodeproj")
+              text = text.replace("AndariumPreviewUITests", "AppleDroidPreviewUITests")
+              text = text.replace("AndariumPreview", "AppleDroidPreview")
+              text = text.replace('BuildableName = "Andarium.app"', 'BuildableName = "AppleDroid.app"')
+              text = text.replace('BlueprintName = "Andarium"', 'BlueprintName = "AppleDroid"')
+              (scheme_dir / new_name).write_text(text)
+              scheme.unlink()
+
+          # Rename the .xcodeproj bundle itself so Xcode shows AppleDroid at the top.
+          old_proj = Path("source/Andarium/Andarium.xcodeproj")
+          new_proj = Path("source/Andarium/AppleDroid.xcodeproj")
+          if new_proj.exists():
+              shutil.rmtree(new_proj)
+          old_proj.rename(new_proj)
+
+          # Rename Swift package name, library products, and probe schemes in Package.swift
+          # while preserving on-disk paths so existing symlinks remain intact.
+          pkg = Path("source/Andarium/AndariumCore/Package.swift")
+          pkg_text = pkg.read_text()
+          for old, new in [
+              ('name: "AndariumCore",', 'name: "AppleDroidCore",'),
+              ('"AndariumCoreTestSupport"', '"AppleDroidCoreTestSupport"'),
+              ('"AndariumFeedbackLogic"', '"AppleDroidFeedbackLogic"'),
+              ('"AndariumFollowXLogic"', '"AppleDroidFollowXLogic"'),
+              ('"AndariumCore"', '"AppleDroidCore"'),
+              ('"andarium-gamepad-probe"', '"appledroid-gamepad-probe"'),
+              ('"andarium-bluetooth-probe"', '"appledroid-bluetooth-probe"'),
+              ('"AndariumCoreTests"', '"AppleDroidCoreTests"'),
+          ]:
+              pkg_text = pkg_text.replace(old, new)
+          pkg_text = pkg_text.replace(
+              '            name: "AppleDroidCore",\n            dependencies:',
+              '            name: "AppleDroidCore",\n            path: "Sources/AndariumCore",\n            dependencies:',
+              1,
+          )
+          pkg_text = pkg_text.replace(
+              '            name: "AppleDroidCoreTestSupport",\n            dependencies:',
+              '            name: "AppleDroidCoreTestSupport",\n            path: "Sources/AndariumCoreTestSupport",\n            dependencies:',
+              1,
+          )
+          pkg_text = pkg_text.replace(
+              '            name: "AppleDroidFeedbackLogic",\n            dependencies:',
+              '            name: "AppleDroidFeedbackLogic",\n            path: "Sources/AndariumFeedbackLogic",\n            dependencies:',
+              1,
+          )
+          pkg_text = pkg_text.replace(
+              '            name: "AppleDroidFollowXLogic",\n            swiftSettings:',
+              '            name: "AppleDroidFollowXLogic",\n            path: "Sources/AndariumFollowXLogic",\n            swiftSettings:',
+              1,
+          )
+          pkg_text = pkg_text.replace(
+              '            name: "appledroid-gamepad-probe",\n            dependencies:',
+              '            name: "appledroid-gamepad-probe",\n            path: "Sources/andarium-gamepad-probe",\n            dependencies:',
+              1,
+          )
+          pkg_text = pkg_text.replace(
+              '            name: "appledroid-bluetooth-probe",\n            dependencies:',
+              '            name: "appledroid-bluetooth-probe",\n            path: "Sources/andarium-bluetooth-probe",\n            dependencies:',
+              1,
+          )
+          pkg_text = pkg_text.replace(
+              '            name: "AppleDroidCoreTests",\n            dependencies:',
+              '            name: "AppleDroidCoreTests",\n            path: "Tests/AndariumCoreTests",\n            dependencies:',
+              1,
+          )
+          pkg.write_text(pkg_text)
+
+          for swift_file in Path("source/Andarium").rglob("*.swift"):
+              if swift_file.is_symlink():
+                  continue
+              text = swift_file.read_text()
+              updated = (
+                  text.replace("import AndariumCoreTestSupport", "import AppleDroidCoreTestSupport")
+                      .replace("import AndariumCore", "import AppleDroidCore")
+                      .replace("@testable import Andarium\n", "@testable import AppleDroid\n")
+              )
+              if updated != text:
+                  swift_file.write_text(updated)
+
 
           shutil.copyfile(
               Path("branding/RabotecOnboarding.swift"),
@@ -622,9 +724,9 @@ jobs:
         run: |
           swift build --package-path formatter-source --configuration release --product xcprojformatter
           formatter="$GITHUB_WORKSPACE/formatter-source/.build/release/xcprojformatter"
-          "$formatter" --update source/Andarium/Andarium.xcodeproj
-          "$formatter" source/Andarium/Andarium.xcodeproj | diff -u source/Andarium/Andarium.xcodeproj/project.xcproj -
-          xcodebuild -list -project source/Andarium/Andarium.xcodeproj
+          "$formatter" --update source/Andarium/AppleDroid.xcodeproj
+          "$formatter" source/Andarium/AppleDroid.xcodeproj | diff -u source/Andarium/AppleDroid.xcodeproj/project.xcproj -
+          xcodebuild -list -project source/Andarium/AppleDroid.xcodeproj
 
       - name: Install build tools
         run: |
@@ -692,7 +794,7 @@ jobs:
         working-directory: source
         run: |
           xcodebuild -resolvePackageDependencies \
-            -project Andarium/Andarium.xcodeproj -scheme AppleDroid
+            -project Andarium/AppleDroid.xcodeproj -scheme AppleDroid
 
       - name: Archive unsigned app
         working-directory: source
@@ -700,7 +802,7 @@ jobs:
           ARCHIVE_PATH: ${{ runner.temp }}/RABOTEC-AppleDroid.xcarchive
         run: |
           xcodebuild archive \
-            -project Andarium/Andarium.xcodeproj \
+            -project Andarium/AppleDroid.xcodeproj \
             -scheme AppleDroid \
             -destination 'generic/platform=iOS' \
             -archivePath "$ARCHIVE_PATH" \
