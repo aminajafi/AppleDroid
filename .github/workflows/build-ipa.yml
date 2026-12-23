@@ -180,7 +180,7 @@ jobs:
           git -C source diff --check
           git -C source status --short
 
-      - name: Stage virtual scene Swift and native bridge sources
+      - name: Stage virtual scene Swift and native frame bridge
         run: |
           cp "$GITHUB_WORKSPACE/patches/VirtualSceneCamera.swift" source/Andarium/Andarium/Shared/VirtualSceneCamera.swift
           cp "$GITHUB_WORKSPACE/patches/virtual_scene_frame_bridge.h" source/darwin/device/camera/virtual_scene_frame_bridge.h
@@ -279,6 +279,13 @@ jobs:
           if source.count(marker) != 1:
               raise SystemExit(f"Expected one synthetic frame delivery point, found {source.count(marker)}")
           path.write_text(source.replace(marker, injected, 1))
+          PY
+      - name: Route still capture through virtual scene frames
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("source/darwin/platform/synthetic_camera/synthetic_camera.cpp")
+          source = path.read_text()
           # Route still JPEG capture through the latest virtual-scene NV12 frame,
           # scaling/cropping with the platform's own NV12 transform contract.
           source = path.read_text()
