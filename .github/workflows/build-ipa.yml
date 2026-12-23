@@ -197,6 +197,18 @@ jobs:
       - name: Add the virtual scene editor source
         run: |
           cp "$GITHUB_WORKSPACE/patches/VirtualSceneCamera.swift" source/Andarium/Andarium/Shared/VirtualSceneCamera.swift
+          cp "$GITHUB_WORKSPACE/patches/virtual_scene_frame_bridge.h" source/darwin/device/camera/virtual_scene_frame_bridge.h
+          cp "$GITHUB_WORKSPACE/patches/virtual_scene_frame_bridge.cpp" source/darwin/device/camera/virtual_scene_frame_bridge.cpp
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("source/darwin/device/camera/CMakeLists.txt")
+          source = path.read_text()
+          old = "add_library(uml_camera_source STATIC camera_source.cpp)"
+          new = "add_library(uml_camera_source STATIC camera_source.cpp virtual_scene_frame_bridge.cpp)"
+          if source.count(old) != 1:
+              raise SystemExit("Expected one uml_camera_source declaration")
+          path.write_text(source.replace(old, new, 1))
+          PY
           python3 - <<'PY'
           from pathlib import Path
           path = Path("source/Andarium/Andarium/Shared/HomeSections.swift")
