@@ -50,7 +50,7 @@ The runtime chooses its camera source at runtime startup through `KERNARIUM_CAME
 
 ## Current milestone status
 
-- SceneKit editor UI: present in this branch.
+- SceneKit editor UI: present in this branch, with yaw-relative WASD movement, Q/E rotation, and image placement on the front/back/left/right walls.
 - AOSP source inventory and porting boundary: documented here.
 - Native rendered-scene camera backend: not implemented.
 - Swift-to-native scene/frame bridge: not implemented.
