@@ -14,6 +14,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     name: Build unsigned AppleDroid IPA
@@ -290,7 +294,7 @@ jobs:
           # scaling/cropping with the platform's own NV12 transform contract.
           source = path.read_text()
           jpeg = """                result.jpeg = encodeSyntheticJpeg(picture.luma.data(), picture.width, picture.chroma.data(),
-                                                  picture.width, picture.width, picture.height, request.jpegQuality);"""
+                                                            picture.width, picture.width, picture.height, request.jpegQuality);"""
           replacement = """                // If the virtual-scene producer has published a frame, make the still
                 // from that same scene rather than the synthetic test chart. The
                 // platform transformer handles the requested JPEG dimensions.
