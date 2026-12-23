@@ -299,7 +299,7 @@ jobs:
           path = Path("source/darwin/platform/synthetic_camera/CMakeLists.txt")
           source = path.read_text()
           old = "add_library(uml_synthetic_camera STATIC synthetic_camera.cpp synthetic_jpeg.mm)"
-          new = "add_library(uml_synthetic_camera STATIC synthetic_camera.cpp synthetic_jpeg.mm ../device/camera/virtual_scene_frame_bridge.cpp)"
+          new = "add_library(uml_synthetic_camera STATIC synthetic_camera.cpp synthetic_jpeg.mm ../../device/camera/virtual_scene_frame_bridge.cpp)"
           if source.count(old) != 1:
               raise SystemExit("Expected one uml_synthetic_camera declaration")
           path.write_text(source.replace(old, new, 1))
