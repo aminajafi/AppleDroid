@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "virtual_scene_frame_bridge.h"
 
-#include <algorithm>
 #include <cstring>
 #include <limits>
 #include <mutex>
@@ -46,22 +45,24 @@ extern "C" int kernarium_virtual_scene_publish_nv12(
         !validPlane(chromaStride, width, height / 2, chromaBytes))
         return -1;
 
-    Frame incoming;
-    incoming.width = width;
-    incoming.height = height;
-    incoming.lumaStride = lumaStride;
-    incoming.chromaStride = chromaStride;
-    incoming.timestamp = timestamp;
+    std::lock_guard lock(frameMutex);
     try {
-        incoming.luma.assign(luma, luma + lumaBytes);
-        incoming.chroma.assign(chroma, chroma + chromaBytes);
+        // Keep one reusable mailbox allocation. The producer's pixel buffer may
+        // be unlocked immediately because this copy is complete before return.
+        latest.luma.resize(lumaBytes);
+        latest.chroma.resize(chromaBytes);
     } catch (...) {
         return -2;
     }
 
-    std::lock_guard lock(frameMutex);
-    incoming.sequence = ++nextSequence;
-    latest = std::move(incoming);
+    std::memcpy(latest.luma.data(), luma, lumaBytes);
+    std::memcpy(latest.chroma.data(), chroma, chromaBytes);
+    latest.width = width;
+    latest.height = height;
+    latest.lumaStride = lumaStride;
+    latest.chromaStride = chromaStride;
+    latest.timestamp = timestamp;
+    latest.sequence = ++nextSequence;
     return 0;
 }
 
