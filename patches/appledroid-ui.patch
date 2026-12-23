@@ -1,0 +1,251 @@
+--- a/Andarium/Andarium/Shared/Sheets.swift
++++ b/Andarium/Andarium/Shared/Sheets.swift
+@@ -86,7 +86,10 @@
+     var body: some View {
+         NavigationStack {
+             ScrollView {
+-                SystemControls(guest: draftBinding, host: model.host, cameraLive: model.cameraMode == .live)
++                VStack(spacing: 14) {
++                    SystemProfilePicker(guest: draftBinding, host: model.host)
++                    SystemControls(guest: draftBinding, host: model.host, cameraLive: model.cameraMode == .live)
++                }
+                 .padding(.horizontal, 16)
+                 .padding(.top, 8)
+                 .padding(.bottom, 24)
+@@ -120,10 +123,50 @@
+     }
+ }
+ 
+-/// The app, the system it carries and the notices for what is in it. Read-only.
++/// Presets are shortcuts over the same validated CPU/RAM controls below.
++/// They never exceed the host's processor or memory policy.
++private struct SystemProfilePicker: View {
++    @Binding var guest: Guest
++    let host: HostDevice
++
++    var body: some View {
++        HomeSection(title: "Performance profile") {
++            Menu {
++                Button("Efficiency · 1 core · 2 GB") { apply(cores: 1, memoryMiB: 2048) }
++                Button("Balanced · 2 cores · 4 GB") { apply(cores: 2, memoryMiB: 4096) }
++                Button("Performance · maximum safe resources") {
++                    let cores = host.processorCount
++                    apply(cores: cores, memoryMiB: host.memory.safeMemoryMiB(vCPUs: cores))
++                }
++            } label: {
++                HStack(spacing: 12) {
++                    IconTile(symbol: "gauge.with.dots.needle.67")
++                    VStack(alignment: .leading, spacing: 2) {
++                        Text("Choose a preset").foregroundStyle(.primary)
++                        Text("Applies a safe CPU and RAM combination")
++                            .font(.caption).foregroundStyle(.secondary)
++                    }
++                    Spacer()
++                    Image(systemName: "chevron.up.chevron.down")
++                        .font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
++                }
++                .contentShape(.rect)
++            }
++            .tint(.primary)
++        } footer: {
++            EmptyView()
++        }
++    }
++
++    private func apply(cores requestedCores: Int, memoryMiB requestedMemory: Int) {
++        guest.setCores(min(max(requestedCores, 1), host.processorCount), on: host)
++        guest.memoryMiB = host.memory.clamped(requestedMemory, vCPUs: guest.cores)
++    }
++}
++
++/// AppleDroid's branded product and system information.
+ struct InfoSheet: View {
+-    /// The project's page on GitHub.
+-    static let projectURL = URL(string: "https://github.com/imxieyi/Kernarium")!
++    static let projectURL = URL(string: "https://github.com/aminajafi/AppleDroid")!
+ 
+     @Environment(AppModel.self) private var model
+     @Environment(\.dismiss) private var dismiss
+@@ -137,34 +180,85 @@
+         NavigationStack(path: $path) {
+             List {
+                 Section {
+-                    HStack(spacing: 16) {
+-                        StackMark(lit: true, width: 62)
+-                            .frame(width: 80)
+-                        VStack(alignment: .leading, spacing: 2) {
+-                            Text("Andarium").font(.title3.weight(.semibold))
+-                            Text("Version \(model.system.appVersion)")
+-                                .font(.subheadline)
+-                                .foregroundStyle(.secondary)
++                    VStack(alignment: .leading, spacing: 14) {
++                        HStack(spacing: 14) {
++                            Image("RabotecBrandLogo")
++                                .resizable()
++                                .scaledToFit()
++                                .frame(width: 88, height: 88)
++                                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
++                            VStack(alignment: .leading, spacing: 5) {
++                                Text("AppleDroid")
++                                    .font(.title2.weight(.bold))
++                                Text("Rabotec Mobile Runtime")
++                                    .font(.subheadline.weight(.medium))
++                                    .foregroundStyle(.secondary)
++                                Text("Version \(model.system.appVersion) · Build \(model.system.buildLabel)")
++                                    .font(.caption)
++                                    .foregroundStyle(.secondary)
++                            }
++                        }
++                        Text("Run Android on supported Apple devices with the Rabotec AppleDroid experience.")
++                            .font(.subheadline)
++                            .foregroundStyle(.secondary)
++                        HStack(spacing: 6) {
++                            Image(systemName: "checkmark.seal.fill")
++                                .foregroundStyle(Color.accentColor)
++                            Text("ReBuild By: Amin Najafi")
++                                .font(.footnote.weight(.semibold))
+                         }
+                     }
+-                    .padding(.vertical, 6)
++                    .padding(.vertical, 8)
+                     .accessibilityElement(children: .combine)
++
+                     if !model.whatsNew.history.isEmpty {
+                         NavigationLink(value: InfoPage.whatsNew) {
+-                            HStack(spacing: 12) {
+-                                IconTile(symbol: "sparkles")
+-                                    .accessibilityHidden(true)
+-                                Text("What\u{2019}s New")
+-                            }
++                            Label("What’s New", systemImage: "sparkles")
+                         }
+                         .accessibilityIdentifier("info-whats-new")
+                     }
+                 }
++
++                Section("AppleDroid features") {
++                    Label {
++                        VStack(alignment: .leading, spacing: 3) {
++                            Text("Android virtual machine")
++                            Text("Run the supported Android environment on your Apple device.")
++                                .font(.caption)
++                                .foregroundStyle(.secondary)
++                        }
++                    } icon: { Image(systemName: "cpu") }
++                    Label {
++                        VStack(alignment: .leading, spacing: 3) {
++                            Text("CPU and memory controls")
++                            Text("Configure the guest's available processor cores and RAM.")
++                                .font(.caption)
++                                .foregroundStyle(.secondary)
++                        }
++                    } icon: { Image(systemName: "slider.horizontal.3") }
++                    Label {
++                        VStack(alignment: .leading, spacing: 3) {
++                            Text("Device location sharing")
++                            Text("Share device location with Android when permission is enabled.")
++                                .font(.caption)
++                                .foregroundStyle(.secondary)
++                        }
++                    } icon: { Image(systemName: "location") }
++                    Label {
++                        VStack(alignment: .leading, spacing: 3) {
++                            Text("Camera passthrough")
++                            Text("Use the device camera when camera access is enabled.")
++                                .font(.caption)
++                                .foregroundStyle(.secondary)
++                        }
++                    } icon: { Image(systemName: "camera") }
++                }
++
+                 if let notice = model.appUpdate {
+                     UpdateInfoSection(notice: notice) { StackMark(lit: true, width: 62) }
+                 }
+-                Section("System info") {
+-                    LabeledContent("Build", value: model.system.buildLabel)
++
++                Section("System information") {
+                     LabeledContent("Android version", value: model.system.version)
+                     if let patch = model.system.securityPatch {
+                         LabeledContent("Security patch", value: patch)
+@@ -175,34 +269,26 @@
+                         LabeledContent("Supported architectures", value: ListWords.join(model.system.abis))
+                     }
+                 }
+-                Section {
++
++                Section("Rabotec") {
+                     Link(destination: Self.projectURL) {
+-                        HStack(spacing: 12) {
++                        Label {
++                            VStack(alignment: .leading, spacing: 2) {
++                                Text("AppleDroid on GitHub")
++                                Text("Source code, releases and project updates")
++                                    .font(.caption)
++                                    .foregroundStyle(.secondary)
++                            }
++                        } icon: {
+                             IconTile(asset: "GitHubMark")
+-                                .accessibilityHidden(true)
+-                            Text("Project on GitHub")
+-                            Spacer()
+-                            Image(systemName: "arrow.up.right")
+-                                .font(.footnote.weight(.semibold))
+-                                .foregroundStyle(.secondary)
+-                                .accessibilityHidden(true)
+                         }
+                     }
+-                    #if FOLLOW_X
+-                    if let profile = model.followXProfile {
+-                        FollowXRow(profile: profile)
+-                    }
+-                    #endif
+                     NavigationLink(value: InfoPage.acknowledgements) {
+-                        HStack(spacing: 12) {
+-                            IconTile(symbol: "doc.text.fill")
+-                                .accessibilityHidden(true)
+-                            Text("Acknowledgements")
+-                        }
++                        Label("Open-source acknowledgements", systemImage: "doc.text")
+                     }
+                 }
+             }
+-            .navigationTitle("Info")
++            .navigationTitle("About AppleDroid")
+             .navigationBarTitleDisplayMode(.inline)
+             .navigationDestination(for: InfoPage.self) { page in
+                 switch page {
+@@ -217,8 +303,6 @@
+                 }
+             }
+         }
+-        // Tall enough for every row, in any language, without scrolling to
+-        // the last one; the system keeps it inside a smaller window.
+         .presentationSizing(FixedSheetSizing(width: 540, height: 900))
+     }
+ }
+--- a/Andarium/Andarium.xcodeproj/project.xcproj
++++ b/Andarium/Andarium.xcodeproj/project.xcproj
+@@ -217,7 +217,7 @@
+         },
+       ],
+       "build-settings": {
+-        "ASSETCATALOG_COMPILER_APPICON_NAME": "$(APP_ICON_NAME)",
++        "ASSETCATALOG_COMPILER_APPICON_NAME": "RabotecAppIcon",
+         "ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME": "AccentColor",
+         "CODE_SIGN_ENTITLEMENTS": "Config/Andarium.entitlements",
+         "CODE_SIGN_STYLE": "Automatic",
+@@ -230,7 +230,7 @@
+         ],
+         "GENERATE_INFOPLIST_FILE": "YES",
+         "INFOPLIST_KEY_CFBundleDisplayName": "Andarium",
++        "INFOPLIST_KEY_CFBundleDisplayName": "AppleDroid",
+-        "INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription": "Andarium uses Bluetooth only when you turn on Bluetooth LE, so that apps in the virtual machine can use it.",
++        "INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription": "Andarium uses Bluetooth only when you turn on Bluetooth LE, so that apps in the virtual machine can use it.",
+@@ -384,7 +384,7 @@
+         "FOLLOW_X_HANDLE": "",
+         "GENERATE_INFOPLIST_FILE": "YES",
+         "INFOPLIST_FILE": "Config/Info.plist",
+-        "INFOPLIST_KEY_CFBundleDisplayName": "Andarium",
++        "INFOPLIST_KEY_CFBundleDisplayName": "AppleDroid",
+*** End Patch
