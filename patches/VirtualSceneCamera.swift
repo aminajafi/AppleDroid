@@ -230,6 +230,17 @@ private enum PlacementSurface: String, CaseIterable, Identifiable {
     }
 }
 
+#if ANDARIUM_PREVIEW
+private func clearVirtualSceneFrames() {}
+
+private func publishVirtualSceneNV12(
+    _ luma: UnsafePointer<UInt8>, _ lumaStride: Int,
+    _ chroma: UnsafePointer<UInt8>, _ chromaStride: Int,
+    _ width: UInt32, _ height: UInt32, _ timestamp: UInt64
+) -> Int32 {
+    0
+}
+#else
 @_silgen_name("kernarium_virtual_scene_clear_frames")
 private func clearVirtualSceneFrames()
 
@@ -239,6 +250,7 @@ private func publishVirtualSceneNV12(
     _ chroma: UnsafePointer<UInt8>, _ chromaStride: Int,
     _ width: UInt32, _ height: UInt32, _ timestamp: UInt64
 ) -> Int32
+#endif
 
 private struct ScenePreview: UIViewRepresentable {
     let scene: SCNScene
