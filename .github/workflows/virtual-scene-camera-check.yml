@@ -1,0 +1,36 @@
+name: Virtual Scene Camera Bridge Checks
+
+on:
+  pull_request:
+    paths:
+      - "patches/virtual_scene_frame_bridge.*"
+      - "tests/virtual_scene_frame_bridge_test.cpp"
+      - ".github/workflows/virtual-scene-camera-check.yml"
+      - "docs/virtual-scene-camera-port.md"
+  push:
+    branches:
+      - feature/virtual-scene-camera
+    paths:
+      - "patches/virtual_scene_frame_bridge.*"
+      - "tests/virtual_scene_frame_bridge_test.cpp"
+      - ".github/workflows/virtual-scene-camera-check.yml"
+      - "docs/virtual-scene-camera-port.md"
+
+permissions:
+  contents: read
+
+jobs:
+  native-bridge:
+    name: Compile and test native NV12 bridge
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Compile with strict warnings
+        run: |
+          c++ -std=c++17 -Wall -Wextra -Wpedantic -Werror \
+            -I patches patches/virtual_scene_frame_bridge.cpp \
+            tests/virtual_scene_frame_bridge_test.cpp \
+            -pthread -o /tmp/virtual-scene-bridge-test
+      - name: Run bridge tests
+        run: /tmp/virtual-scene-bridge-test
