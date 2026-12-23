@@ -15,7 +15,7 @@ checks = {
     "bridge implementation staged into camera device tree":
         'cp "$GITHUB_WORKSPACE/patches/virtual_scene_frame_bridge.cpp" source/darwin/device/camera/virtual_scene_frame_bridge.cpp' in WORKFLOW,
     "dedicated virtual-scene source parsed by guest runtime":
-        "synthetic:virtual-scene" in WORKFLOW and "RabotecVirtualScene1,1" in WORKFLOW,
+        'synthetic:virtual-scene' in WORKFLOW and 'RabotecVirtualScene1,1' in WORKFLOW,
     "virtual camera selected before camera reserve planning":
         'cameraReservePlan(for policy: MemoryPolicy' in WORKFLOW and 'setenv("RABOTEC_VIRTUAL_SCENE_CAMERA", "1", 1)' in WORKFLOW,
     "three guest stream sizes and still sizes declared":
