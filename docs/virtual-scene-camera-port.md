@@ -43,3 +43,30 @@ A successful source overlay or compile is not proof that Android Camera2 receive
 ## Build workflow
 
 The integration is applied deterministically by `.github/workflows/build-ipa.yml` to the pinned upstream tag. The workflow currently creates an unsigned AppleDroid archive and IPA after compiling the native runtime and Swift app. No successful workflow run or device-level Camera2 validation is asserted by this document; those results must be checked from the actual GitHub Actions run and device tests.
+
+## Android camera compatibility reference and native bridge checks
+
+The Android Emulator's emulated camera and AOSP's Emulated Camera HWL are useful
+reference implementations for camera-provider/session behavior, stream negotiation,
+request processing and camera characteristics. They are not drop-in components for
+AppleDroid: their transport and device integration are tied to the emulator or the
+Android camera HAL environment. AppleDroid keeps its iOS-to-guest NV12 transport
+and uses the AOSP implementation as a behavioral reference rather than importing
+QEMU/Goldfish or replacing the existing Kernarium camera path.
+
+The native mailbox has a focused, host-independent test in
+`tests/virtual_scene_frame_bridge_test.cpp`. The
+`.github/workflows/virtual-scene-camera-check.yml` workflow compiles it with
+strict C++17 warnings and runs it on pull requests and pushes to this branch.
+This check validates mailbox input constraints, padded NV12 strides, coherent
+copying, capacity rejection, clear behavior and sequence continuity. It does not
+replace an iOS/Kernarium build or Android Camera2/CameraX device-level tests.
+
+## Compatibility scope
+
+Camera2 and CameraX compatibility is treated as standards-based API compatibility,
+not as an attempt to hide virtualization or bypass application security checks.
+The supported goal is reliable camera enumeration and ordinary capture behavior
+for applications using documented Android camera APIs. Unsupported hardware
+features (for example RAW, autofocus, flash and manual sensor controls) must stay
+unadvertised until the pipeline can actually provide them.
