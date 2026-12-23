@@ -12,8 +12,8 @@ DOCS = (ROOT / "docs/virtual-scene-camera-port.md").read_text(encoding="utf-8")
 checks = {
     "bridge header staged into both camera source trees":
         WORKFLOW.count('cp "$GITHUB_WORKSPACE/patches/virtual_scene_frame_bridge.h"') == 2,
-    "bridge implementation staged into camera device tree":
-        'cp "$GITHUB_WORKSPACE/patches/virtual_scene_frame_bridge.cpp" source/darwin/device/camera/virtual_scene_frame_bridge.cpp' in WORKFLOW,
+    "bridge implementation staged into synthetic camera tree":
+        'cp "$GITHUB_WORKSPACE/patches/virtual_scene_frame_bridge.cpp" source/darwin/platform/synthetic_camera/virtual_scene_frame_bridge.cpp' in WORKFLOW,
     "dedicated virtual-scene source parsed by guest runtime":
         'synthetic:virtual-scene' in WORKFLOW and 'RabotecVirtualScene1,1' in WORKFLOW,
     "virtual camera selected before camera reserve planning":

@@ -275,7 +275,7 @@ jobs:
           cp "$GITHUB_WORKSPACE/patches/VirtualSceneCamera.swift" source/Andarium/Andarium/Shared/VirtualSceneCamera.swift
           cp "$GITHUB_WORKSPACE/patches/virtual_scene_frame_bridge.h" source/darwin/device/camera/virtual_scene_frame_bridge.h
           cp "$GITHUB_WORKSPACE/patches/virtual_scene_frame_bridge.h" source/darwin/platform/synthetic_camera/virtual_scene_frame_bridge.h
-          cp "$GITHUB_WORKSPACE/patches/virtual_scene_frame_bridge.cpp" source/darwin/device/camera/virtual_scene_frame_bridge.cpp
+          cp "$GITHUB_WORKSPACE/patches/virtual_scene_frame_bridge.cpp" source/darwin/platform/synthetic_camera/virtual_scene_frame_bridge.cpp
           python3 - <<'PY'
           from pathlib import Path
           path = Path("source/darwin/platform/synthetic_camera/synthetic_camera.cpp")
@@ -420,7 +420,7 @@ jobs:
           path = Path("source/darwin/platform/synthetic_camera/CMakeLists.txt")
           source = path.read_text()
           old = "add_library(uml_synthetic_camera STATIC synthetic_camera.cpp synthetic_jpeg.mm)"
-          new = "add_library(uml_synthetic_camera STATIC synthetic_camera.cpp synthetic_jpeg.mm ../../device/camera/virtual_scene_frame_bridge.cpp)"
+          new = "add_library(uml_synthetic_camera STATIC synthetic_camera.cpp synthetic_jpeg.mm virtual_scene_frame_bridge.cpp)"
           if source.count(old) != 1:
               raise SystemExit("Expected one uml_synthetic_camera declaration")
           path.write_text(source.replace(old, new, 1))
