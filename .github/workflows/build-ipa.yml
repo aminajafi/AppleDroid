@@ -276,6 +276,7 @@ jobs:
                         frame.lumaStride = frame.width;
                         frame.chromaStride = frame.width;
                         frame.owner = storage;
+                        frame.exposure = {};
                         if (timestamp != 0) frame.timestampNanoseconds = timestamp;
                         sceneFrameReady = true;
                     }
@@ -404,6 +405,12 @@ jobs:
               "        profile.sets = {{0}};\n"
               "        break;\n"
               "    }\n"
+          )
+          replace_once(
+              "source/darwin/platform/synthetic_camera/synthetic_camera.cpp",
+              "            result.exposure = outcome.exposure;",
+              "            result.exposure = outcome.exposure;\n            if (info.identifier == \"rabotec-virtual-scene\") result.exposure = {};",
+              "virtual scene still exposure metadata"
           )
           replace_once(
               "source/darwin/platform/synthetic_camera/synthetic_camera.cpp",
