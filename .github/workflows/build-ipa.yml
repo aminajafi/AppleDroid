@@ -470,28 +470,6 @@ jobs:
           PY
           python3 - <<'PY'
           from pathlib import Path
-          path = Path("source/Andarium/Andarium/Shared/VirtualSceneCamera.swift")
-          source = path.read_text()
-          source = source.replace(
-              "    @Environment(\\.dismiss) private var dismiss",
-              "    @Environment(\\.dismiss) private var dismiss\n    @AppStorage(\"rabotec.virtualSceneCamera.enabled\") private var virtualCameraEnabled = false",
-              1
-          )
-          source = source.replace(
-              "                HStack(spacing: 12) {",
-              """                Toggle("Use as Android camera", isOn: $virtualCameraEnabled)
-                    .font(.subheadline.weight(.medium))
-                    .tint(.green)
-
-                HStack(spacing: 12) {""",
-              1
-          )
-          source = source.replace("        private weak var view: SCNView?", "        private var view: SCNView?")
-          source = source.replace("            guard let view, view.window != nil else { return }", "            guard let view else { return }")
-          path.write_text(source)
-          PY
-          python3 - <<'PY'
-          from pathlib import Path
           path = Path("source/Andarium/Andarium/Shared/HomeSections.swift")
           source = path.read_text()
           start = source.index("struct CameraRow: View {")
