@@ -53,9 +53,13 @@ private struct RabotecOnboardingView: View {
                         HStack(spacing: 10) { Text("Continue with LineageOS"); Image(systemName: "arrow.right") }
                             .font(.body.weight(.semibold)).frame(maxWidth: .infinity).frame(height: 54)
                     }.buttonStyle(.borderedProminent).tint(Color(red: 0.34, green: 0.76, blue: 0.02)).padding(.horizontal, 20)
-                    VStack(spacing: 4) {
+                    VStack(spacing: 6) {
                         Text("RABOTEC AppleDroid").font(.caption.weight(.semibold))
                         Text("ReBuild By: Amin Najafi").font(.caption2).foregroundStyle(.secondary)
+                        Link(destination: URL(string: "https://github.com/aminajafi/AppleDroid")!) {
+                            Label("GitHub Repository", systemImage: "chevron.left.forwardslash.chevron.right")
+                                .font(.caption2.weight(.medium))
+                        }
                     }.padding(.bottom, 28)
                 }.frame(maxWidth: 520).frame(maxWidth: .infinity)
             }

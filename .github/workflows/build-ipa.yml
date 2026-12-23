@@ -5,6 +5,10 @@ on:
   push:
     branches:
       - main
+      - feature/virtual-scene-camera
+  pull_request:
+    branches:
+      - main
 
 permissions:
   contents: read
@@ -18,7 +22,7 @@ jobs:
       - name: Checkout AppleDroid
         uses: actions/checkout@v4
 
-      - name: Checkout upstream Andarium 1.3
+      - name: Checkout pinned upstream Kernarium source
         uses: actions/checkout@v4
         with:
           repository: imxieyi/Kernarium
@@ -58,10 +62,11 @@ jobs:
               ('Update Andarium Recovery', 'Update AppleDroid Recovery'),
           ]
           for old, new in replacements:
+              expected = 2 if old == 'Update Andarium Recovery' else 1
               count = content.count(old)
-              if count != 1:
-                  raise SystemExit(f"Expected one Android branding occurrence for {old!r}, found {count}")
-              content = content.replace(old, new, 1)
+              if count != expected:
+                  raise SystemExit(f"Expected {expected} Android branding occurrence(s) for {old!r}, found {count}")
+              content = content.replace(old, new)
           path.write_text(content)
           PY
 
@@ -194,6 +199,347 @@ jobs:
           git -C source diff --check
           git -C source status --short
 
+      - name: Add the virtual scene editor source
+        run: |
+          cp "$GITHUB_WORKSPACE/patches/VirtualSceneCamera.swift" source/Andarium/Andarium/Shared/VirtualSceneCamera.swift
+          cp "$GITHUB_WORKSPACE/patches/virtual_scene_frame_bridge.h" source/darwin/device/camera/virtual_scene_frame_bridge.h
+          cp "$GITHUB_WORKSPACE/patches/virtual_scene_frame_bridge.h" source/darwin/platform/synthetic_camera/virtual_scene_frame_bridge.h
+          cp "$GITHUB_WORKSPACE/patches/virtual_scene_frame_bridge.cpp" source/darwin/device/camera/virtual_scene_frame_bridge.cpp
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("source/darwin/platform/synthetic_camera/synthetic_camera.cpp")
+          source = path.read_text()
+          include = '#include "virtual_scene_frame_bridge.h"'
+          if include not in source:
+              needle = '#include "synthetic_camera.hpp"'
+              if source.count(needle) != 1:
+                  raise SystemExit("Expected one synthetic_camera.hpp include")
+              source = source.replace(needle, needle + '\n' + include, 1)
+          marker = '        delegate_.cameraFrame(camera, std::move(frame));'
+          injected = '''        // The virtual-scene profile must never leak the synthetic test chart.
+        // Scale the editor's NV12 frame to the guest's negotiated stream size.
+        bool sceneFrameReady = false;
+        {
+            constexpr std::uint32_t sceneWidth = 1280;
+            constexpr std::uint32_t sceneHeight = 720;
+            static thread_local std::vector<std::uint8_t> sceneY(
+                std::size_t(sceneWidth) * sceneHeight);
+            static thread_local std::vector<std::uint8_t> sceneUV(
+                std::size_t(sceneWidth) * (sceneHeight / 2));
+            std::size_t sceneYStride = 0, sceneUVStride = 0;
+            std::uint32_t publishedWidth = 0, publishedHeight = 0;
+            std::uint64_t timestamp = 0, sequence = 0;
+            const int copied = kernarium_virtual_scene_copy_latest_nv12(
+                sceneY.data(), sceneY.size(), &sceneYStride,
+                sceneUV.data(), sceneUV.size(), &sceneUVStride,
+                &publishedWidth, &publishedHeight, &timestamp, &sequence);
+            // Do not emit the same SceneKit snapshot more than once. Repeating an
+            // old timestamp as a fresh camera frame breaks frame pacing semantics.
+            static thread_local std::uint64_t lastSceneSequence = 0;
+
+            struct SceneFrameStorage {
+                std::vector<std::uint8_t> y;
+                std::vector<std::uint8_t> uv;
+            };
+            struct SceneFramePool {
+                std::mutex mutex;
+                std::vector<std::shared_ptr<SceneFrameStorage>> slots;
+                std::shared_ptr<SceneFrameStorage> acquire(std::size_t yBytes, std::size_t uvBytes) {
+                    std::lock_guard lock(mutex);
+                    for (const auto& slot : slots) {
+                        if (slot.use_count() == 1 && slot->y.size() == yBytes &&
+                            slot->uv.size() == uvBytes) return slot;
+                    }
+                    if (slots.size() >= 4) return {};
+                    auto slot = std::make_shared<SceneFrameStorage>();
+                    slot->y.resize(yBytes);
+                    slot->uv.resize(uvBytes);
+                    slots.push_back(slot);
+                    return slot;
+                }
+            };
+            static SceneFramePool scenePool;
+
+            if (copied == 0 && sequence > lastSceneSequence &&
+                publishedWidth == sceneWidth && publishedHeight == sceneHeight &&
+                frame.width >= 2 && frame.height >= 2 &&
+                (frame.width & 1u) == 0 && (frame.height & 1u) == 0) {
+                const auto yBytes = std::size_t(frame.width) * frame.height;
+                const auto uvBytes = std::size_t(frame.width) * (frame.height / 2);
+                auto storage = scenePool.acquire(yBytes, uvBytes);
+                if (storage) {
+                    const uml::platform::Nv12Source sceneSource {
+                        sceneY.data(), sceneYStride, sceneUV.data(), sceneUVStride,
+                        publishedWidth, publishedHeight, nullptr
+                    };
+                    const uml::platform::Nv12Target guestTarget {
+                        storage->y.data(), frame.width, storage->uv.data(), frame.width,
+                        frame.width, frame.height
+                    };
+                    static thread_local auto transformer = uml::platform::makePortableNv12Transformer();
+                    const auto crop = uml::platform::centredCrop(
+                        publishedWidth, publishedHeight, frame.width, frame.height);
+                    if (transformer && transformer->transform(sceneSource, crop, 0, guestTarget)) {
+                        frame.luma = storage->y;
+                        frame.chroma = storage->uv;
+                        frame.lumaStride = frame.width;
+                        frame.chromaStride = frame.width;
+                        frame.owner = storage;
+                        frame.exposure = {};
+                        if (timestamp != 0) frame.timestampNanoseconds = timestamp;
+                        lastSceneSequence = sequence;
+                        sceneFrameReady = true;
+                    }
+                }
+            }
+        }
+        if (!sceneFrameReady) return;
+        delegate_.cameraFrame(camera, std::move(frame));'''
+          if source.count(marker) != 1:
+              raise SystemExit(f"Expected one synthetic frame delivery point, found {source.count(marker)}")
+          path.write_text(source.replace(marker, injected, 1))
+          # Route still JPEG capture through the latest virtual-scene NV12 frame,
+          # scaling/cropping with the platform's own NV12 transform contract.
+          source = path.read_text()
+          jpeg = """                result.jpeg = encodeSyntheticJpeg(picture.luma.data(), picture.width, picture.chroma.data(),
+                                                  picture.width, picture.width, picture.height, request.jpegQuality);"""
+          replacement = """                // If the virtual-scene producer has published a frame, make the still
+                // from that same scene rather than the synthetic test chart. The
+                // platform transformer handles the requested JPEG dimensions.
+                {
+                    constexpr std::uint32_t sceneWidth = 1280;
+                    constexpr std::uint32_t sceneHeight = 720;
+                    std::vector<std::uint8_t> sceneY(std::size_t(sceneWidth) * sceneHeight);
+                    std::vector<std::uint8_t> sceneUV(std::size_t(sceneWidth) * (sceneHeight / 2));
+                    std::size_t sceneYStride = 0, sceneUVStride = 0;
+                    std::uint32_t publishedWidth = 0, publishedHeight = 0;
+                    std::uint64_t sceneTimestamp = 0, sceneSequence = 0;
+                    const int copied = kernarium_virtual_scene_copy_latest_nv12(
+                        sceneY.data(), sceneY.size(), &sceneYStride,
+                        sceneUV.data(), sceneUV.size(), &sceneUVStride,
+                        &publishedWidth, &publishedHeight, &sceneTimestamp, &sceneSequence);
+                    if (copied == 0 && publishedWidth == sceneWidth && publishedHeight == sceneHeight) {
+                        std::vector<std::uint8_t> stillY(std::size_t(size->width) * size->height);
+                        std::vector<std::uint8_t> stillUV(std::size_t(size->width) * (size->height / 2));
+                        const uml::platform::Nv12Source sceneSource {
+                            sceneY.data(), sceneYStride, sceneUV.data(), sceneUVStride,
+                            publishedWidth, publishedHeight, nullptr
+                        };
+                        const uml::platform::Nv12Target stillTarget {
+                            stillY.data(), size->width, stillUV.data(), size->width,
+                            size->width, size->height
+                        };
+                        auto transformer = uml::platform::makePortableNv12Transformer();
+                        const auto crop = uml::platform::centredCrop(
+                            publishedWidth, publishedHeight, size->width, size->height);
+                        if (transformer && transformer->transform(sceneSource, crop, 0, stillTarget)) {
+                            result.jpeg = encodeSyntheticJpeg(
+                                stillY.data(), size->width, stillUV.data(), size->width,
+                                size->width, size->height, request.jpegQuality);
+                        }
+                    }
+                }
+                // No scene frame means no virtual-scene still; never substitute the test chart."""
+          if source.count(jpeg) != 1:
+              raise SystemExit("Expected one synthetic JPEG encode call")
+          path.write_text(source.replace(jpeg, replacement, 1))
+          PY
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("source/darwin/platform/synthetic_camera/CMakeLists.txt")
+          source = path.read_text()
+          old = "add_library(uml_synthetic_camera STATIC synthetic_camera.cpp synthetic_jpeg.mm)"
+          new = "add_library(uml_synthetic_camera STATIC synthetic_camera.cpp synthetic_jpeg.mm ../../device/camera/virtual_scene_frame_bridge.cpp)"
+          if source.count(old) != 1:
+              raise SystemExit("Expected one uml_synthetic_camera declaration")
+          path.write_text(source.replace(old, new, 1))
+          PY
+          # Give the virtual scene its own single back-camera profile.
+          python3 - <<'PY'
+          from pathlib import Path
+
+          def replace_once(path, old, new, label):
+              file = Path(path)
+              source = file.read_text()
+              count = source.count(old)
+              if count != 1:
+                  raise SystemExit(f"Expected one {label} in {path}, found {count}")
+              file.write_text(source.replace(old, new, 1))
+
+          replace_once(
+              "source/darwin/platform/synthetic_camera/synthetic_camera.hpp",
+              "    laptop,\n};",
+              "    laptop,\n    virtualScene,\n};",
+              "synthetic profile enum"
+          )
+          replace_once(
+              "source/darwin/device/camera/camera_source.hpp",
+              "enum class SyntheticProfile : std::uint8_t { phone, tablet, laptop, phoneTurnedFront };",
+              "enum class SyntheticProfile : std::uint8_t { phone, tablet, laptop, phoneTurnedFront, virtualScene };",
+              "camera source profile enum"
+          )
+          replace_once(
+              "source/darwin/device/camera/camera_source.cpp",
+              "    }\n    if (const char* control = std::getenv(syntheticControlVariable); control != nullptr) options.controlPath = control;",
+              "    case SyntheticProfile::virtualScene:\n        options.profile = uml::platform::SyntheticCameraProfile::virtualScene;\n        break;\n    }\n    if (const char* control = std::getenv(syntheticControlVariable); control != nullptr) options.controlPath = control;",
+              "camera source profile mapping"
+          )
+          replace_once(
+              "source/Kernarium/Runtime/KernariumCamera.hpp",
+              "    } else {\n        choice.invalid = true;",
+              "    } else if (text == \"synthetic:virtual-scene\") {\n        choice.synthetic = true;\n        choice.profile = uml::camera::SyntheticProfile::virtualScene;\n    } else {\n        choice.invalid = true;",
+              "virtual scene source parser"
+          )
+          virtual_profile = (
+              "    case SyntheticCameraProfile::virtualScene: {\n"
+              "        profile.model = \"RabotecVirtualScene1,1\";\n"
+              "        CameraInfo camera = lens(\"rabotec-virtual-scene\", CameraPosition::back, CameraLensKind::wide);\n"
+              "        camera.autofocus = false;\n"
+              "        camera.flash = false;\n"
+              "        camera.torch = false;\n"
+              "        camera.manualExposure = false;\n"
+              "        camera.manualFocus = false;\n"
+              "        camera.manualWhiteBalance = false;\n"
+              "        camera.rawStills = false;\n"
+              "        camera.zoomMinimum = camera.zoomMaximum = 1.0f;\n"
+              "        camera.aperture = 0;\n"
+              "        camera.minimumFocusDistanceMillimetres = 0;\n"
+              "        camera.isoMinimum = camera.isoMaximum = 0;\n"
+              "        camera.exposureMinimumNanoseconds = camera.exposureMaximumNanoseconds = 0;\n"
+              "        camera.maximumWhiteBalanceGain = 0;\n"
+              "        camera.videoFormats = {format(640, 480, 30, false), format(1280, 720, 30, false), format(1920, 1080, 30, false)};\n"
+              "        camera.stillSizes = {{640, 480}, {1280, 720}, {1920, 1080}};\n"
+              "        camera.pixelArrayWidth = 1920;\n"
+              "        camera.pixelArrayHeight = 1080;\n"
+              "        profile.cameras = {camera};\n"
+              "        profile.sets = {{0}};\n"
+              "        break;\n"
+              "    }\n"
+          )
+          replace_once(
+              "source/darwin/platform/synthetic_camera/synthetic_camera.cpp",
+              "            result.exposure = outcome.exposure;",
+              "            result.exposure = outcome.exposure;\n            if (info.identifier == \"rabotec-virtual-scene\") result.exposure = {};",
+              "virtual scene still exposure metadata"
+          )
+          replace_once(
+              "source/darwin/platform/synthetic_camera/synthetic_camera.cpp",
+              "    }\n    if (frontPresentedAt90)",
+              virtual_profile + "    }\n    if (frontPresentedAt90)",
+              "virtual scene camera profile"
+          )
+          PY
+          # Select the virtual camera before the guest runtime composes camera devices.
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("source/Kernarium/Runtime/KernariumRuntime.mm")
+          source = path.read_text()
+          needle = """    const auto choice = kernarium::camera::parseSource(
+        std::getenv(kernarium::camera::sourceVariable));"""
+          replacement = """    const char* rabotecVirtualScene = std::getenv("RABOTEC_VIRTUAL_SCENE_CAMERA");
+    const auto choice = rabotecVirtualScene && std::strcmp(rabotecVirtualScene, "1") == 0
+        ? kernarium::camera::parseSource("synthetic:virtual-scene")
+        : kernarium::camera::parseSource(std::getenv(kernarium::camera::sourceVariable));"""
+          if source.count(needle) != 1:
+              raise SystemExit("Expected one camera source selection point")
+          source = source.replace(needle, replacement, 1)
+          path.write_text(source)
+          PY
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("source/Andarium/Andarium/Live/LiveRuntime.swift")
+          source = path.read_text()
+          camera_plan = """    nonisolated static func cameraReservePlan(for policy: MemoryPolicy, calibration: URL?) -> CameraReservePlan {
+        _ = kernarium_runtime_loader_select(androidFlavor)"""
+          camera_plan_replacement = """    nonisolated static func cameraReservePlan(for policy: MemoryPolicy, calibration: URL?) -> CameraReservePlan {
+        // Camera discovery is cached during reserve planning, before the guest starts.
+        // Select the virtual source before the first loader call, not merely before boot.
+        if UserDefaults.standard.bool(forKey: "rabotec.virtualSceneCamera.enabled") {
+            setenv("RABOTEC_VIRTUAL_SCENE_CAMERA", "1", 1)
+        } else {
+            unsetenv("RABOTEC_VIRTUAL_SCENE_CAMERA")
+        }
+        _ = kernarium_runtime_loader_select(androidFlavor)"""
+          if source.count(camera_plan) != 1:
+              raise SystemExit("Expected one camera reserve planner entry")
+          source = source.replace(camera_plan, camera_plan_replacement, 1)
+          path.write_text(source)
+          PY
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("source/Andarium/Andarium/Live/LiveRuntime.swift")
+          source = path.read_text()
+          needle = "                                    let result = kernarium_runtime_loader_run(view, $0)"
+          replacement = """                                    // The runtime composes its camera devices during this call.
+                                    // Set the source first; changing it after boot cannot replace a live HAL.
+                                    if UserDefaults.standard.bool(forKey: "rabotec.virtualSceneCamera.enabled") {
+                                        setenv("RABOTEC_VIRTUAL_SCENE_CAMERA", "1", 1)
+                                    } else {
+                                        unsetenv("RABOTEC_VIRTUAL_SCENE_CAMERA")
+                                    }
+                                    let result = kernarium_runtime_loader_run(view, $0)"""
+          if source.count(needle) != 1:
+              raise SystemExit("Expected one runtime entry point for camera source selection")
+          source = source.replace(needle, replacement, 1)
+          if "import Darwin" not in source:
+              source = source.replace("import AndariumCore", "import Darwin\nimport AndariumCore", 1)
+          path.write_text(source)
+          PY
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("source/Andarium/Andarium/Shared/HomeSections.swift")
+          source = path.read_text()
+          start = source.index("struct CameraRow: View {")
+          marker = "\n}\n\n/// What the guest's Bluetooth"
+          end = source.index(marker, start) + 2
+          if end < 2:
+              raise SystemExit("Could not locate end of CameraRow")
+          new = """struct CameraRow: View {
+              @Environment(AppModel.self) private var model
+              @State private var virtualScenePresented = false
+
+              var body: some View {
+                  let access = model.cameraAccess
+                  VStack(spacing: 8) {
+                      OptionRow(
+                          title: CameraWords.title, symbol: "camera.fill",
+                          detail: CameraWords.detail(for: access), dimmed: access.refuses
+                      ) {
+                          Toggle(CameraWords.title, isOn: Binding(
+                              get: { model.cameraShownOn },
+                              set: { model.setCamera($0) }
+                          ))
+                          .labelsHidden()
+                          .disabled(!access.offered)
+                          .accessibilityIdentifier("home-camera-switch")
+                      }
+                      .accessibilityHint(CameraWords.hint(for: access))
+
+                      Button { virtualScenePresented = true } label: {
+                          Label("Configure virtual scene", systemImage: "view.3d")
+                              .font(.subheadline.weight(.medium))
+                              .frame(maxWidth: .infinity, alignment: .leading)
+                              .padding(.leading, 58)
+                              .padding(.vertical, 8)
+                      }
+                      .buttonStyle(.plain)
+                      .accessibilityIdentifier("home-virtual-scene")
+                  }
+                  // The producer is hosted by ScenePreview. Restore its host after an app
+                  // relaunch when the persisted virtual-camera switch is still enabled.
+                  .onAppear {
+                      if UserDefaults.standard.bool(forKey: "rabotec.virtualSceneCamera.enabled") {
+                          virtualScenePresented = true
+                      }
+                  }
+                  .sheet(isPresented: $virtualScenePresented) { VirtualSceneCamera() }
+              }
+          }"""
+          path.write_text(source[:start] + new + source[end:])
+
+          PY
+          git -C source diff --check
+
       - name: Checkout Apple's Xcode project format tools
         uses: actions/checkout@v4
         with:
@@ -218,7 +564,7 @@ jobs:
           xcodebuild -version
           major="$(xcodebuild -version | awk '/^Xcode / { split($2, v, "."); print v[1] }')"
           if [ "$major" -lt 27 ]; then
-            echo "Andarium 1.3 requires Xcode 27 or newer; found Xcode $major" >&2
+            echo "The pinned upstream source requires Xcode 27 or newer; found Xcode $major" >&2
             exit 1
           fi
           xcodebuild -downloadComponent MetalToolchain
@@ -231,9 +577,9 @@ jobs:
           cmake --version
           ninja --version
 
-      - name: Download accepted Andarium 1.3 artifacts
+      - name: Download pinned upstream runtime artifacts
         env:
-          PREBUILT: ${{ runner.temp }}/andarium-prebuilt
+          PREBUILT: ${{ runner.temp }}/appledroid-upstream-prebuilt
         run: |
           set -euo pipefail
           mkdir -p "$PREBUILT" source/.build/kernel/artifacts

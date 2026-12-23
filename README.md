@@ -4,7 +4,7 @@
 
 RABOTEC AppleDroid is an independent iOS application project exploring Android guest environments on supported iPhone devices. The first planned guest system is based on **LineageOS**.
 
-AppleDroid is being developed as a distinct RABOTEC product, building on the technical foundation of the Andarium project while establishing its own product identity, application bundle identity, build pipeline, and roadmap.
+AppleDroid is an independent RABOTEC product with its own product identity, application bundle identifier, build pipeline, and roadmap. It integrates selected components from the upstream Kernarium runtime while maintaining a separate AppleDroid application experience.
 
 > **Project status:** Early development. Features described in the roadmap are planned and must not be considered available until implemented and tested.
 
@@ -35,8 +35,9 @@ AppleDroid is being developed as a distinct RABOTEC product, building on the tec
 ## Credits and licensing
 
 **ReBuild By: Amin Najafi**  
+**GitHub:** https://github.com/aminajafi/AppleDroid  
 **RABOTEC** — https://rabotec.ir
 
 AppleDroid is an independent project and is not affiliated with or endorsed by Apple, Google, LineageOS, or the Kali Linux project.
 
-This project builds on the Andarium technical foundation. Preserve applicable upstream copyright notices and comply with the upstream **GNU GPL v2** license and all third-party component licenses. See [LICENSE](LICENSE).
+AppleDroid incorporates components from the upstream Kernarium codebase. Preserve all applicable upstream copyright notices and comply with the upstream **GNU GPL v2** license and all third-party component licenses. See [LICENSE](LICENSE).
