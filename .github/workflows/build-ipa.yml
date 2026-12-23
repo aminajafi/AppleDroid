@@ -296,12 +296,12 @@ jobs:
           PY
           python3 - <<'PY'
           from pathlib import Path
-          path = Path("source/darwin/device/camera/CMakeLists.txt")
+          path = Path("source/darwin/platform/synthetic_camera/CMakeLists.txt")
           source = path.read_text()
-          old = "add_library(uml_camera_source STATIC camera_source.cpp)"
-          new = "add_library(uml_camera_source STATIC camera_source.cpp virtual_scene_frame_bridge.cpp)"
+          old = "add_library(uml_synthetic_camera STATIC synthetic_camera.cpp synthetic_jpeg.mm)"
+          new = "add_library(uml_synthetic_camera STATIC synthetic_camera.cpp synthetic_jpeg.mm ../device/camera/virtual_scene_frame_bridge.cpp)"
           if source.count(old) != 1:
-              raise SystemExit("Expected one uml_camera_source declaration")
+              raise SystemExit("Expected one uml_synthetic_camera declaration")
           path.write_text(source.replace(old, new, 1))
           PY
           python3 - <<'PY'
