@@ -13,6 +13,7 @@ import UIKit
 /// The guest-camera frame bridge is deliberately kept separate from this UI.
 struct VirtualSceneCamera: View {
     @Environment(\.dismiss) private var dismiss
+    @AppStorage("rabotec.virtualSceneCamera.enabled") private var virtualCameraEnabled = false
     @State private var selectedPhotos: [PhotosPickerItem] = []
     @State private var sceneImages: [UIImage] = []
     @State private var cameraPosition = SIMD3<Float>(0, 1.6, 4)
@@ -25,7 +26,7 @@ struct VirtualSceneCamera: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 14) {
-                ScenePreview(scene: scene, cameraPosition: cameraPosition, yaw: cameraYaw, pitch: cameraPitch)
+                ScenePreview(scene: scene, cameraPosition: cameraPosition, yaw: cameraYaw, pitch: cameraPitch, isPublishing: virtualCameraEnabled)
                     .simultaneousGesture(
                         DragGesture(minimumDistance: 8)
                             .onChanged { value in
@@ -54,6 +55,10 @@ struct VirtualSceneCamera: View {
                             .padding(12)
                     }
                     .frame(maxHeight: .infinity)
+
+                Toggle("Use as Android camera", isOn: $virtualCameraEnabled)
+                    .font(.subheadline.weight(.medium))
+                    .tint(.green)
 
                 HStack(spacing: 12) {
                     Picker("Place images on", selection: $placementSurface) {
@@ -225,6 +230,9 @@ private enum PlacementSurface: String, CaseIterable, Identifiable {
     }
 }
 
+@_silgen_name("kernarium_virtual_scene_clear_frames")
+private func clearVirtualSceneFrames()
+
 @_silgen_name("kernarium_virtual_scene_publish_nv12")
 private func publishVirtualSceneNV12(
     _ luma: UnsafePointer<UInt8>, _ lumaStride: Int,
@@ -237,8 +245,9 @@ private struct ScenePreview: UIViewRepresentable {
     let cameraPosition: SIMD3<Float>
     let yaw: Float
     let pitch: Float
+    let isPublishing: Bool
 
-    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeCoordinator() -> Coordinator { Coordinator.shared }
 
     func makeUIView(context: Context) -> SCNView {
         let view = SCNView()
@@ -248,7 +257,7 @@ private struct ScenePreview: UIViewRepresentable {
         view.autoenablesDefaultLighting = true
         view.antialiasingMode = .multisampling4X
         view.backgroundColor = .black
-        context.coordinator.attach(view)
+        context.coordinator.attach(view, publishing: isPublishing)
         return view
     }
 
@@ -256,26 +265,83 @@ private struct ScenePreview: UIViewRepresentable {
         guard let camera = scene.rootNode.childNode(withName: "virtual-camera", recursively: true) else { return }
         camera.position = SCNVector3(cameraPosition.x, cameraPosition.y, cameraPosition.z)
         camera.eulerAngles = SCNVector3(pitch, yaw, 0)
+        context.coordinator.setPublishing(isPublishing, view: view)
+    }
+
+    static func dismantleUIView(_ uiView: SCNView, coordinator: Coordinator) {
+        coordinator.detach(uiView)
     }
 
     final class Coordinator: NSObject {
-        private weak var view: SCNView?
+        static let shared = Coordinator()
+
+        private var view: SCNView?
         private var displayLink: CADisplayLink?
+        private var isPublishing = false
         private let ciContext = CIContext(options: [.cacheIntermediates: false])
         private var pixelBuffer: CVPixelBuffer?
 
-        func attach(_ view: SCNView) {
+        private override init() {
+            super.init()
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(applicationDidEnterBackground),
+                name: UIApplication.didEnterBackgroundNotification, object: nil)
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(applicationWillEnterForeground),
+                name: UIApplication.willEnterForegroundNotification, object: nil)
+        }
+
+        func attach(_ view: SCNView, publishing: Bool) {
             self.view = view
+            setPublishing(publishing, view: view)
+        }
+
+        func setPublishing(_ enabled: Bool, view: SCNView) {
+            self.view = view
+            isPublishing = enabled
+            if enabled {
+                startDisplayLink()
+            } else {
+                stopDisplayLink(clearFrames: true, releaseView: false)
+            }
+        }
+
+        func detach(_ view: SCNView) {
+            guard self.view === view, !isPublishing else { return }
+            stopDisplayLink(clearFrames: true, releaseView: true)
+        }
+
+        private func startDisplayLink() {
+            guard displayLink == nil, view != nil else { return }
             let link = CADisplayLink(target: self, selector: #selector(publishFrame))
             link.preferredFrameRateRange = CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30)
             link.add(to: .main, forMode: .common)
             displayLink = link
         }
 
-        deinit { displayLink?.invalidate() }
+        private func stopDisplayLink(clearFrames: Bool, releaseView: Bool) {
+            displayLink?.invalidate()
+            displayLink = nil
+            pixelBuffer = nil
+            if clearFrames { clearVirtualSceneFrames() }
+            if releaseView { view = nil }
+        }
+
+        @objc private func applicationDidEnterBackground() {
+            stopDisplayLink(clearFrames: true, releaseView: false)
+        }
+
+        @objc private func applicationWillEnterForeground() {
+            if isPublishing { startDisplayLink() }
+        }
+
+        deinit {
+            displayLink?.invalidate()
+            NotificationCenter.default.removeObserver(self)
+        }
 
         @objc private func publishFrame() {
-            guard let view, view.window != nil else { return }
+            guard isPublishing, let view else { return }
             let width = 1280
             let height = 720
             if pixelBuffer == nil {
