@@ -574,7 +574,7 @@ jobs:
 
       - name: Download pinned upstream runtime artifacts
         env:
-          PREBUILT: ${{ runner.temp }}/andarium-prebuilt
+          PREBUILT: ${{ runner.temp }}/appledroid-upstream-prebuilt
         run: |
           set -euo pipefail
           mkdir -p "$PREBUILT" source/.build/kernel/artifacts
