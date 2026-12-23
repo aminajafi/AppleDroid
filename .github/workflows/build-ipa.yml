@@ -201,26 +201,11 @@ jobs:
           from pathlib import Path
           path = Path("source/Andarium/Andarium/Shared/HomeSections.swift")
           source = path.read_text()
-          old = """struct CameraRow: View {
-              @Environment(AppModel.self) private var model
-
-              var body: some View {
-                  let access = model.cameraAccess
-                  OptionRow(
-                      title: CameraWords.title, symbol: "camera.fill",
-                      detail: CameraWords.detail(for: access), dimmed: access.refuses
-                  ) {
-                      Toggle(CameraWords.title, isOn: Binding(
-                          get: { model.cameraShownOn },
-                          set: { model.setCamera($0) }
-                      ))
-                      .labelsHidden()
-                      .disabled(!access.offered)
-                      .accessibilityIdentifier("home-camera-switch")
-                  }
-                  .accessibilityHint(CameraWords.hint(for: access))
-              }
-          }"""
+          start = source.index("struct CameraRow: View {")
+          marker = "\n}\n\n/// What the guest's Bluetooth"
+          end = source.index(marker, start) + 2
+          if end < 2:
+              raise SystemExit("Could not locate end of CameraRow")
           new = """struct CameraRow: View {
               @Environment(AppModel.self) private var model
               @State private var virtualScenePresented = false
@@ -255,9 +240,8 @@ jobs:
                   .sheet(isPresented: $virtualScenePresented) { VirtualSceneCamera() }
               }
           }"""
-          if source.count(old) != 1:
-              raise SystemExit(f"Expected one exact CameraRow block, found {source.count(old)}")
-          path.write_text(source.replace(old, new, 1))
+          path.write_text(source[:start] + new + source[end:])
+
           PY
           git -C source diff --check
 
