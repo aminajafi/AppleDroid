@@ -15,6 +15,7 @@ struct VirtualSceneCamera: View {
     @State private var cameraPosition = SIMD3<Float>(0, 1.6, 4)
     @State private var cameraYaw: Float = 0
     @State private var cameraPitch: Float = 0
+    @State private var placementSurface: PlacementSurface = .back
     @State private var scene = Self.makeScene()
 
     var body: some View {
@@ -32,6 +33,12 @@ struct VirtualSceneCamera: View {
                     .frame(maxHeight: .infinity)
 
                 HStack(spacing: 12) {
+                    Picker("Place images on", selection: $placementSurface) {
+                        ForEach(PlacementSurface.allCases) { surface in
+                            Text(surface.title).tag(surface)
+                        }
+                    }
+                    .pickerStyle(.menu)
                     PhotosPicker(selection: $selectedPhotos, maxSelectionCount: 12, matching: .images) {
                         Label("Add images", systemImage: "photo.badge.plus")
                             .frame(maxWidth: .infinity)
@@ -75,19 +82,35 @@ struct VirtualSceneCamera: View {
             .onChange(of: selectedPhotos) { _, items in
                 Task { await importImages(items) }
             }
+            .onKeyPress("w") { moveButtonAction(forward: 0.3); return .handled }
+            .onKeyPress("s") { moveButtonAction(forward: -0.3); return .handled }
+            .onKeyPress("a") { moveButtonAction(strafe: -0.3); return .handled }
+            .onKeyPress("d") { moveButtonAction(strafe: 0.3); return .handled }
+            .onKeyPress("q") { cameraYaw -= 0.12; return .handled }
+            .onKeyPress("e") { cameraYaw += 0.12; return .handled }
+            .focusable()
         }
     }
 
     private func moveButton(_ symbol: String, dx: Float = 0, dz: Float = 0, yaw: Float = 0, pitch: Float = 0) -> some View {
         Button {
-            cameraPosition.x += dx
-            cameraPosition.z += dz
+            let cosine = cos(cameraYaw)
+            let sine = sin(cameraYaw)
+            cameraPosition.x += dx * cosine + dz * sine
+            cameraPosition.z += dz * cosine - dx * sine
             cameraYaw += yaw
             cameraPitch = min(max(cameraPitch + pitch, -0.9), 0.9)
         } label: {
             Image(systemName: symbol).frame(width: 38, height: 34)
         }
         .accessibilityLabel(symbol)
+    }
+
+    private func moveButtonAction(forward: Float = 0, strafe: Float = 0) {
+        let cosine = cos(cameraYaw)
+        let sine = sin(cameraYaw)
+        cameraPosition.x += strafe * cosine + forward * sine
+        cameraPosition.z += -forward * cosine + strafe * sine
     }
 
     private func resetCamera() {
@@ -114,7 +137,21 @@ struct VirtualSceneCamera: View {
             plane.materials = [material]
             let panel = SCNNode(geometry: plane)
             let slot = sceneImages.count - imported.count + index
-            panel.position = SCNVector3(Float((slot % 3) - 1) * 1.55, 1.65, Float(-2 - (slot / 3)))
+            let column = Float((slot % 3) - 1) * 1.55
+            let row = Float(slot / 3)
+            switch placementSurface {
+            case .back:
+                panel.position = SCNVector3(column, 1.65 - row * 1.05, -3.95)
+            case .left:
+                panel.position = SCNVector3(-3.95, 1.65 - row * 1.05, column)
+                panel.eulerAngles.y = .pi / 2
+            case .right:
+                panel.position = SCNVector3(3.95, 1.65 - row * 1.05, -column)
+                panel.eulerAngles.y = -.pi / 2
+            case .front:
+                panel.position = SCNVector3(-column, 1.65 - row * 1.05, 3.95)
+                panel.eulerAngles.y = .pi
+            }
             scene.rootNode.addChildNode(panel)
         }
     }
@@ -156,6 +193,19 @@ struct VirtualSceneCamera: View {
         cameraNode.name = "virtual-camera"
         scene.rootNode.addChildNode(cameraNode)
         return scene
+    }
+}
+
+private enum PlacementSurface: String, CaseIterable, Identifiable {
+    case back, left, right, front
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .back: "Back wall"
+        case .left: "Left wall"
+        case .right: "Right wall"
+        case .front: "Front wall"
+        }
     }
 }
 
