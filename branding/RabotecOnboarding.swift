@@ -90,9 +90,11 @@ private struct OSChoiceCard: View {
     }
 }
 private struct RabotecBrandMark: View {
+    @Environment(\\.colorScheme) private var colorScheme
     let animated: Bool
     var body: some View {
-        Image("RabotecBrandLogo").resizable().scaledToFit()
+        Image(colorScheme == .dark ? "RabotecBrandMarkMono" : "RabotecBrandLogo")
+            .resizable().scaledToFit()
             .scaleEffect(animated ? 1.025 : 0.985)
             .shadow(color: Color(red: 0.36, green: 0.82, blue: 0.02).opacity(0.22), radius: animated ? 20 : 10, y: 6)
             .accessibilityLabel("RABOTEC AppleDroid")
