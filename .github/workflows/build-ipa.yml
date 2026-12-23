@@ -245,6 +245,54 @@ jobs:
           if source.count(marker) != 1:
               raise SystemExit(f"Expected one synthetic frame delivery point, found {source.count(marker)}")
           path.write_text(source.replace(marker, injected, 1))
+          # Route still JPEG capture through the latest virtual-scene NV12 frame,
+          # scaling/cropping with the platform's own NV12 transform contract.
+          source = path.read_text()
+          jpeg = """                result.jpeg = encodeSyntheticJpeg(picture.luma.data(), picture.width, picture.chroma.data(),
+                                                  picture.width, picture.width, picture.height, request.jpegQuality);"""
+          replacement = """                // If the virtual-scene producer has published a frame, make the still
+                // from that same scene rather than the synthetic test chart. The
+                // platform transformer handles the requested JPEG dimensions.
+                {
+                    constexpr std::uint32_t sceneWidth = 1280;
+                    constexpr std::uint32_t sceneHeight = 720;
+                    std::vector<std::uint8_t> sceneY(std::size_t(sceneWidth) * sceneHeight);
+                    std::vector<std::uint8_t> sceneUV(std::size_t(sceneWidth) * (sceneHeight / 2));
+                    std::size_t sceneYStride = 0, sceneUVStride = 0;
+                    std::uint32_t publishedWidth = 0, publishedHeight = 0;
+                    std::uint64_t sceneTimestamp = 0, sceneSequence = 0;
+                    const int copied = kernarium_virtual_scene_copy_latest_nv12(
+                        sceneY.data(), sceneY.size(), &sceneYStride,
+                        sceneUV.data(), sceneUV.size(), &sceneUVStride,
+                        &publishedWidth, &publishedHeight, &sceneTimestamp, &sceneSequence);
+                    if (copied == 0 && publishedWidth == sceneWidth && publishedHeight == sceneHeight) {
+                        std::vector<std::uint8_t> stillY(std::size_t(size->width) * size->height);
+                        std::vector<std::uint8_t> stillUV(std::size_t(size->width) * (size->height / 2));
+                        const uml::platform::Nv12Source sceneSource {
+                            sceneY.data(), sceneYStride, sceneUV.data(), sceneUVStride,
+                            publishedWidth, publishedHeight, nullptr
+                        };
+                        const uml::platform::Nv12Target stillTarget {
+                            stillY.data(), size->width, stillUV.data(), size->width,
+                            size->width, size->height
+                        };
+                        auto transformer = uml::platform::makePortableNv12Transformer();
+                        const auto crop = uml::platform::centredCrop(
+                            publishedWidth, publishedHeight, size->width, size->height);
+                        if (transformer && transformer->transform(sceneSource, crop, 0, stillTarget)) {
+                            result.jpeg = encodeSyntheticJpeg(
+                                stillY.data(), size->width, stillUV.data(), size->width,
+                                size->width, size->height, request.jpegQuality);
+                        }
+                    }
+                }
+                if (result.jpeg.empty()) {
+                    result.jpeg = encodeSyntheticJpeg(picture.luma.data(), picture.width, picture.chroma.data(),
+                                                      picture.width, picture.width, picture.height, request.jpegQuality);
+                }"""
+          if source.count(jpeg) != 1:
+              raise SystemExit("Expected one synthetic JPEG encode call")
+          path.write_text(source.replace(jpeg, replacement, 1))
           PY
           python3 - <<'PY'
           from pathlib import Path
