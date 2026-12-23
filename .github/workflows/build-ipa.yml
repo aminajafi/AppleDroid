@@ -227,7 +227,6 @@ jobs:
           }
           try png.write(to: output)
           ''')
-          shutil.copyfile(icon_svg, icon_set / "RabotecAppIcon.svg")
           import subprocess
           subprocess.run(["swift", str(render_script), str(icon_svg), str(icon_png)], check=True)
           # Fail early if the generated file is not a real 1024x1024 PNG.
