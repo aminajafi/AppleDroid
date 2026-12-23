@@ -209,18 +209,18 @@ jobs:
           ]:
               pkg_text = pkg_text.replace(old, new)
           pkg_text = pkg_text.replace(
-              '            name: "AppleDroidCore",\n            dependencies:',
-              '            name: "AppleDroidCore",\n            path: "Sources/AndariumCore",\n            dependencies:',
+              '            dependencies: [.product(name: "GuestHostCore", package: "Core")],\n            resources:',
+              '            dependencies: [.product(name: "GuestHostCore", package: "Core")],\n            path: "Sources/AndariumCore",\n            resources:',
               1,
           )
           pkg_text = pkg_text.replace(
-              '            name: "AppleDroidCoreTestSupport",\n            dependencies:',
-              '            name: "AppleDroidCoreTestSupport",\n            path: "Sources/AndariumCoreTestSupport",\n            dependencies:',
+              '            name: "AppleDroidCoreTestSupport",\n            dependencies: ["AppleDroidCore"]',
+              '            name: "AppleDroidCoreTestSupport",\n            dependencies: ["AppleDroidCore"],\n            path: "Sources/AndariumCoreTestSupport"',
               1,
           )
           pkg_text = pkg_text.replace(
-              '            name: "AppleDroidFeedbackLogic",\n            dependencies:',
-              '            name: "AppleDroidFeedbackLogic",\n            path: "Sources/AndariumFeedbackLogic",\n            dependencies:',
+              '            name: "AppleDroidFeedbackLogic",\n            dependencies: ["AppleDroidCore"],\n            swiftSettings:',
+              '            name: "AppleDroidFeedbackLogic",\n            dependencies: ["AppleDroidCore"],\n            path: "Sources/AndariumFeedbackLogic",\n            swiftSettings:',
               1,
           )
           pkg_text = pkg_text.replace(
@@ -229,18 +229,18 @@ jobs:
               1,
           )
           pkg_text = pkg_text.replace(
-              '            name: "appledroid-gamepad-probe",\n            dependencies:',
-              '            name: "appledroid-gamepad-probe",\n            path: "Sources/andarium-gamepad-probe",\n            dependencies:',
+              '            name: "appledroid-gamepad-probe",\n            dependencies: [\n                "AppleDroidCore",\n                .product(name: "GuestHostCoreTestSupport", package: "Core"),\n            ]',
+              '            name: "appledroid-gamepad-probe",\n            dependencies: [\n                "AppleDroidCore",\n                .product(name: "GuestHostCoreTestSupport", package: "Core"),\n            ],\n            path: "Sources/andarium-gamepad-probe"',
               1,
           )
           pkg_text = pkg_text.replace(
-              '            name: "appledroid-bluetooth-probe",\n            dependencies:',
-              '            name: "appledroid-bluetooth-probe",\n            path: "Sources/andarium-bluetooth-probe",\n            dependencies:',
+              '            name: "appledroid-bluetooth-probe",\n            dependencies: ["AppleDroidCore", "AppleDroidCoreTestSupport"]',
+              '            name: "appledroid-bluetooth-probe",\n            dependencies: ["AppleDroidCore", "AppleDroidCoreTestSupport"],\n            path: "Sources/andarium-bluetooth-probe"',
               1,
           )
           pkg_text = pkg_text.replace(
-              '            name: "AppleDroidCoreTests",\n            dependencies:',
-              '            name: "AppleDroidCoreTests",\n            path: "Tests/AndariumCoreTests",\n            dependencies:',
+              '            name: "AppleDroidCoreTests",\n            dependencies: [\n                "AppleDroidCore", "AppleDroidCoreTestSupport", "AppleDroidFeedbackLogic", "AppleDroidFollowXLogic",\n                .product(name: "GuestHostCoreTestSupport", package: "Core"),\n            ]',
+              '            name: "AppleDroidCoreTests",\n            dependencies: [\n                "AppleDroidCore", "AppleDroidCoreTestSupport", "AppleDroidFeedbackLogic", "AppleDroidFollowXLogic",\n                .product(name: "GuestHostCoreTestSupport", package: "Core"),\n            ],\n            path: "Tests/AndariumCoreTests"',
               1,
           )
           pkg.write_text(pkg_text)
