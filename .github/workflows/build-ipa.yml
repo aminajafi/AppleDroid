@@ -358,8 +358,8 @@ jobs:
 
           replace_once(
               "source/darwin/platform/synthetic_camera/synthetic_camera.hpp",
-              "    laptop,\n};",
-              "    laptop,\n    virtualScene,\n};",
+              "    laptop,\\n};",
+              "    laptop,\\n    virtualScene,\\n};",
               "synthetic profile enum"
           )
           replace_once(
@@ -370,74 +370,20 @@ jobs:
           )
           replace_once(
               "source/darwin/device/camera/camera_source.cpp",
-              """    case SyntheticProfile::phoneTurnedFront:
-        options.profile = uml::platform::SyntheticCameraProfile::phone;
-        options.frontPresentedAt90 = true;
-        break;
-    }""",
-              """    case SyntheticProfile::phoneTurnedFront:
-          options.profile = uml::platform::SyntheticCameraProfile::phone;
-          options.frontPresentedAt90 = true;
-          break;
-      case SyntheticProfile::virtualScene:
-          options.profile = uml::platform::SyntheticCameraProfile::virtualScene;
-          break;
-          }""",
+              "    }\\n    if (const char* control = std::getenv(syntheticControlVariable); control != nullptr) options.controlPath = control;",
+              "    case SyntheticProfile::virtualScene:\\n        options.profile = uml::platform::SyntheticCameraProfile::virtualScene;\\n        break;\\n    }\\n    if (const char* control = std::getenv(syntheticControlVariable); control != nullptr) options.controlPath = control;",
               "camera source profile mapping"
           )
           replace_once(
               "source/Kernarium/Runtime/KernariumCamera.hpp",
-              """    } else if (text == "synthetic:laptop") {
-        choice.synthetic = true;
-        choice.profile = uml::camera::SyntheticProfile::laptop;
-    } else {""",
-              """    } else if (text == "synthetic:laptop") {
-          choice.synthetic = true;
-          choice.profile = uml::camera::SyntheticProfile::laptop;
-      } else if (text == "synthetic:virtual-scene") {
-          choice.synthetic = true;
-          choice.profile = uml::camera::SyntheticProfile::virtualScene;
-      } else {""",
+              "    } else {\\n        choice.invalid = true;",
+              "    } else if (text == \\"synthetic:virtual-scene\\") {\\n        choice.synthetic = true;\\n        choice.profile = uml::camera::SyntheticProfile::virtualScene;\\n    } else {\\n        choice.invalid = true;",
               "virtual scene source parser"
           )
           replace_once(
               "source/darwin/platform/synthetic_camera/synthetic_camera.cpp",
-              """    case SyntheticCameraProfile::laptop: {
-          profile.model = "SyntheticLaptop1,1";
-          CameraInfo front = lens("synthetic-front", CameraPosition::front, CameraLensKind::wide);
-          front.autofocus = false;
-          front.manualExposure = front.manualFocus = front.manualWhiteBalance = false;
-          front.sensorOrientation = 0;
-          front.zoomMaximum = 1.0f;
-          front.videoFormats = {format(640, 480, 30, false), format(1280, 720, 30, false), format(1920, 1080, 30, false)};
-          front.stillSizes = {{1920, 1080}};
-          front.pixelArrayWidth = 1920;
-          front.pixelArrayHeight = 1080;
-          front.isoMinimum = front.isoMaximum = 0;
-          front.exposureMinimumNanoseconds = front.exposureMaximumNanoseconds = 0;
-          front.maximumWhiteBalanceGain = 0;
-          profile.cameras = {front};
-          break;
-      }
-      }""",
-              """    case SyntheticCameraProfile::laptop: {
-          profile.model = "SyntheticLaptop1,1";
-          CameraInfo front = lens("synthetic-front", CameraPosition::front, CameraLensKind::wide);
-          front.autofocus = false;
-          front.manualExposure = front.manualFocus = front.manualWhiteBalance = false;
-          front.sensorOrientation = 0;
-          front.zoomMaximum = 1.0f;
-          front.videoFormats = {format(640, 480, 30, false), format(1280, 720, 30, false), format(1920, 1080, 30, false)};
-          front.stillSizes = {{1920, 1080}};
-          front.pixelArrayWidth = 1920;
-          front.pixelArrayHeight = 1080;
-          front.isoMinimum = front.isoMaximum = 0;
-          front.exposureMinimumNanoseconds = front.exposureMaximumNanoseconds = 0;
-          front.maximumWhiteBalanceGain = 0;
-          profile.cameras = {front};
-          break;
-      }
-      case SyntheticCameraProfile::virtualScene: {
+              "    }\\n    if (frontPresentedAt90)",
+              """    case SyntheticCameraProfile::virtualScene: {
           profile.model = "RabotecVirtualScene1,1";
           CameraInfo camera = lens("rabotec-virtual-scene", CameraPosition::back, CameraLensKind::wide);
           camera.autofocus = false;
@@ -465,7 +411,8 @@ jobs:
           profile.sets = {{0}};
           break;
       }
-      }""",
+      }
+      if (frontPresentedAt90)""",
               "virtual scene camera profile"
           )
           PY
