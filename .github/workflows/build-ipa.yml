@@ -111,7 +111,7 @@ jobs:
               ('"test-host-target": "Andarium",', '"test-host-target": "AppleDroid",', 1),
               ('        "Andarium",', '        "AppleDroid",', 2),
               ('"PRODUCT_BUNDLE_IDENTIFIER": "com.imxieyi.andarium$(BUNDLE_IDENTIFIER_SUFFIX)",', '"PRODUCT_BUNDLE_IDENTIFIER": "com.rabotec.appledroid",', 1),
-              ('"INFOPLIST_KEY_CFBundleDisplayName": "Andarium",', '"INFOPLIST_KEY_CFBundleDisplayName": "RABOTEC AppleDroid",', 2),
+              ('"INFOPLIST_KEY_CFBundleDisplayName": "Andarium",', '"INFOPLIST_KEY_CFBundleDisplayName": "AppleDroid",', 2),
               ('"TEST_HOST": "$(BUILT_PRODUCTS_DIR)/Andarium.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Andarium",', '"TEST_HOST": "$(BUILT_PRODUCTS_DIR)/AppleDroid.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/AppleDroid",', 1),
               ('"TEST_TARGET_NAME": "Andarium",', '"TEST_TARGET_NAME": "AppleDroid",', 1),
           ]
