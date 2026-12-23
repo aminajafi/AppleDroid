@@ -18,7 +18,7 @@ extern "C" {
  * implementation without crossing Swift object lifetimes.
  */
 #if defined(__GNUC__) || defined(__clang__)
-#define KERNARIUM_VIRTUAL_SCENE_EXPORT __attribute__((visibility("default")))
+#define KERNARIUM_VIRTUAL_SCENE_EXPORT __attribute__((used, visibility("default")))
 #else
 #define KERNARIUM_VIRTUAL_SCENE_EXPORT
 #endif
