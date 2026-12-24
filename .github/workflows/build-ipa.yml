@@ -55,25 +55,6 @@ jobs:
           del lines[matches[0]]
           path.write_text("".join(lines))
           PY
-          # Replace the upstream OS name in Android Setup Wizard resources before image staging.
-          python3 - <<'PY'
-          from pathlib import Path
-          path = Path("source/android/lineage-24/overlay/overlay/packages/apps/SetupWizard/app/src/main/res/values/strings.xml")
-          content = path.read_text()
-          replacements = [
-              ('<string name="os_name">Andarium</string>', '<string name="os_name">AppleDroid</string>'),
-              ('<string name="setup_services">Andarium features</string>', '<string name="setup_services">AppleDroid features</string>'),
-              ('Updates Andarium Recovery', 'Updates AppleDroid Recovery'),
-              ('Update Andarium Recovery', 'Update AppleDroid Recovery'),
-          ]
-          for old, new in replacements:
-              expected = 2 if old == 'Update Andarium Recovery' else 1
-              count = content.count(old)
-              if count != expected:
-                  raise SystemExit(f"Expected {expected} Android branding occurrence(s) for {old!r}, found {count}")
-              content = content.replace(old, new)
-          path.write_text(content)
-          PY
 
           # Apply the RABOTEC AppleDroid product layer without relying on indentation.
           python3 - <<'PY'
@@ -384,7 +365,7 @@ jobs:
           sheets_text = sheets_text.replace(old_sys, new_sys, 1)
           sheets.write_text(sheets_text)
 
-          for json_name in ("Acknowledgements.json", "WhatsNew.json", "WhatsNewJIT.json"):
+          for json_name in ("WhatsNew.json", "WhatsNewJIT.json"):
               json_path = Path("source/Andarium/Andarium/Shared") / json_name
               if json_path.exists():
                   json_path.write_text(json_path.read_text().replace("Andarium", "AppleDroid"))
