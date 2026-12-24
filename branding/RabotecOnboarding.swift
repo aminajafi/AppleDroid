@@ -44,18 +44,27 @@ private struct RabotecOnboardingView: View {
                         OSChoiceCard(symbol: "terminal", title: "Debian", detail: "Linux guest environment", status: "PLANNED", available: false)
                         OSChoiceCard(symbol: "terminal.fill", title: "Ubuntu", detail: "Linux guest environment", status: "PLANNED", available: false)
                     }.padding(.horizontal, 20)
-                    Label("For smoother performance, run one guest operating system at a time. Installed environments can be managed separately.",
-                          systemImage: "speedometer").font(.footnote).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true).padding(14)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18)).padding(.horizontal, 20)
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("HOW TO USE").font(.caption.weight(.bold)).tracking(1.2)
+                            .foregroundStyle(.secondary).padding(.leading, 5)
+                        Label("Location: Use the map button next to Location on Home to pick a manual GPS coordinate, or clear it to use your iPhone’s live GPS.",
+                              systemImage: "location.fill")
+                        Label("Virtual Camera: Open Configure virtual scene under Camera, add your photos onto any wall, move/aim the camera, and turn on Use as Android camera.",
+                              systemImage: "view.3d")
+                        Label("For smoother performance, run one guest operating system at a time. Installed environments can be managed separately.",
+                              systemImage: "speedometer")
+                    }
+                    .font(.footnote).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true).padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18)).padding(.horizontal, 20)
                     Button(action: onContinue) {
                         HStack(spacing: 10) { Text("Continue with LineageOS"); Image(systemName: "arrow.right") }
                             .font(.body.weight(.semibold)).frame(maxWidth: .infinity).frame(height: 54)
                     }.buttonStyle(.borderedProminent).tint(Color(red: 0.34, green: 0.76, blue: 0.02)).padding(.horizontal, 20)
                     VStack(spacing: 6) {
                         Text("RABOTEC AppleDroid").font(.caption.weight(.semibold))
-                        Text("ReBuild By: Amin Najafi").font(.caption2).foregroundStyle(.secondary)
+                        Text("Company: RABOTEC · ReBuild By Amin Najafi").font(.caption2).foregroundStyle(.secondary)
                         Link(destination: URL(string: "https://github.com/aminajafi/AppleDroid")!) {
                             Label("GitHub Repository", systemImage: "chevron.left.forwardslash.chevron.right")
                                 .font(.caption2.weight(.medium))
@@ -90,9 +99,11 @@ private struct OSChoiceCard: View {
     }
 }
 private struct RabotecBrandMark: View {
+    @Environment(\.colorScheme) private var colorScheme
     let animated: Bool
     var body: some View {
-        Image("RabotecBrandLogo").resizable().scaledToFit()
+        Image(colorScheme == .dark ? "RabotecBrandMarkMono" : "RabotecBrandLogo")
+            .resizable().scaledToFit()
             .scaleEffect(animated ? 1.025 : 0.985)
             .shadow(color: Color(red: 0.36, green: 0.82, blue: 0.02).opacity(0.22), radius: animated ? 20 : 10, y: 6)
             .accessibilityLabel("RABOTEC AppleDroid")

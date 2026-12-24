@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+import Darwin
 import PhotosUI
 import CoreImage
 import CoreVideo
@@ -230,15 +231,28 @@ private enum PlacementSurface: String, CaseIterable, Identifiable {
     }
 }
 
-@_silgen_name("kernarium_virtual_scene_clear_frames")
-private func clearVirtualSceneFrames()
+private typealias ClearVirtualSceneFramesFn = @convention(c) () -> Void
+private typealias PublishVirtualSceneNV12Fn = @convention(c) (
+    UnsafePointer<UInt8>, Int,
+    UnsafePointer<UInt8>, Int,
+    UInt32, UInt32, UInt64
+) -> Int32
 
-@_silgen_name("kernarium_virtual_scene_publish_nv12")
+private func clearVirtualSceneFrames() {
+    guard let sym = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "kernarium_virtual_scene_clear_frames") else { return }
+    unsafeBitCast(sym, to: ClearVirtualSceneFramesFn.self)()
+}
+
 private func publishVirtualSceneNV12(
     _ luma: UnsafePointer<UInt8>, _ lumaStride: Int,
     _ chroma: UnsafePointer<UInt8>, _ chromaStride: Int,
     _ width: UInt32, _ height: UInt32, _ timestamp: UInt64
-) -> Int32
+) -> Int32 {
+    guard let sym = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "kernarium_virtual_scene_publish_nv12") else { return -1 }
+    return unsafeBitCast(sym, to: PublishVirtualSceneNV12Fn.self)(
+        luma, lumaStride, chroma, chromaStride, width, height, timestamp
+    )
+}
 
 private struct ScenePreview: UIViewRepresentable {
     let scene: SCNScene

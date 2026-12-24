@@ -1,0 +1,57 @@
+name: AppleDroid Branding Asset Checks
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "branding/**"
+      - "scripts/stage_brand_assets.py"
+      - ".github/workflows/build-ipa.yml"
+      - ".github/workflows/branding-assets-check.yml"
+  push:
+    paths:
+      - "branding/**"
+      - "scripts/stage_brand_assets.py"
+      - ".github/workflows/build-ipa.yml"
+      - ".github/workflows/branding-assets-check.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  validate-brand-assets:
+    name: Validate official PNGs and generated asset catalogs
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Stage and validate all official brand assets
+        run: |
+          python3 scripts/stage_brand_assets.py \
+            --branding "$GITHUB_WORKSPACE/branding" \
+            --assets "$RUNNER_TEMP/AppleDroid-Assets.xcassets"
+      - name: Verify generated catalog structure and PNG payloads
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import struct
+          from pathlib import Path
+
+          root = Path(os.environ["RUNNER_TEMP"]) / "AppleDroid-Assets.xcassets"
+          expected = {
+              "RabotecAppIcon.appiconset": "RabotecAppIcon.png",
+              "RabotecBrandLogo.imageset": "RabotecBrandLogo.png",
+              "RabotecBrandMarkMono.imageset": "RabotecBrandMarkMono.png",
+          }
+          for folder, filename in expected.items():
+              asset_dir = root / folder
+              catalog = json.loads((asset_dir / "Contents.json").read_text())
+              assert catalog["images"][0]["filename"] == filename
+              payload = (asset_dir / filename).read_bytes()
+              assert payload[:8] == bytes((137, 80, 78, 71, 13, 10, 26, 10))
+              width, height = struct.unpack(">II", payload[16:24])
+              assert (width, height) == (1024, 1024), (folder, width, height)
+              print(f"PASS {folder}: {filename}, {width}x{height}")
+          PY

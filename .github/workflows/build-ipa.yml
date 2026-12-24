@@ -6,6 +6,7 @@ on:
     branches:
       - main
       - feature/virtual-scene-camera
+      - fix/rabotec-app-icon-png
   pull_request:
     branches:
       - main
@@ -13,19 +14,23 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     name: Build unsigned AppleDroid IPA
     runs-on: xcode-27
-    timeout-minutes: 360
+    timeout-minutes: 350
     steps:
       - name: Checkout AppleDroid
         uses: actions/checkout@v4
 
-      - name: Checkout pinned upstream Kernarium source
+      - name: Checkout pinned AppleDroid runtime source
         uses: actions/checkout@v4
         with:
-          repository: imxieyi/Kernarium
+          repository: aminajafi/Kernarium
           ref: andarium-1.3
           path: source
           fetch-depth: 0
@@ -49,25 +54,6 @@ jobs:
               raise SystemExit(f"Expected one executable CoreMotion authorization query, found {len(matches)}")
           del lines[matches[0]]
           path.write_text("".join(lines))
-          PY
-          # Replace the upstream OS name in Android Setup Wizard resources before image staging.
-          python3 - <<'PY'
-          from pathlib import Path
-          path = Path("source/android/lineage-24/overlay/overlay/packages/apps/SetupWizard/app/src/main/res/values/strings.xml")
-          content = path.read_text()
-          replacements = [
-              ('<string name="os_name">Andarium</string>', '<string name="os_name">AppleDroid</string>'),
-              ('<string name="setup_services">Andarium features</string>', '<string name="setup_services">AppleDroid features</string>'),
-              ('Updates Andarium Recovery', 'Updates AppleDroid Recovery'),
-              ('Update Andarium Recovery', 'Update AppleDroid Recovery'),
-          ]
-          for old, new in replacements:
-              expected = 2 if old == 'Update Andarium Recovery' else 1
-              count = content.count(old)
-              if count != expected:
-                  raise SystemExit(f"Expected {expected} Android branding occurrence(s) for {old!r}, found {count}")
-              content = content.replace(old, new)
-          path.write_text(content)
           PY
 
           # Apply the RABOTEC AppleDroid product layer without relying on indentation.
@@ -97,7 +83,7 @@ jobs:
               raise SystemExit(f"Expected one Home navigation title, found {source.count(old_title)}")
           home.write_text(source.replace(old_title, '.navigationTitle("AppleDroid")', 1))
 
-          # Give the Xcode app target, scheme and produced .app bundle an independent identity.
+          # Give the Xcode project, targets, schemes, Swift package and .app bundle an independent AppleDroid identity.
           project = Path("source/Andarium/Andarium.xcodeproj/project.xcproj")
           config = project.read_text()
           replacements = [
@@ -106,9 +92,17 @@ jobs:
               ('"test-host-target": "Andarium",', '"test-host-target": "AppleDroid",', 1),
               ('        "Andarium",', '        "AppleDroid",', 2),
               ('"PRODUCT_BUNDLE_IDENTIFIER": "com.imxieyi.andarium$(BUNDLE_IDENTIFIER_SUFFIX)",', '"PRODUCT_BUNDLE_IDENTIFIER": "com.rabotec.appledroid",', 1),
-              ('"INFOPLIST_KEY_CFBundleDisplayName": "Andarium",', '"INFOPLIST_KEY_CFBundleDisplayName": "RABOTEC AppleDroid",', 2),
+              ('"INFOPLIST_KEY_CFBundleDisplayName": "Andarium",', '"INFOPLIST_KEY_CFBundleDisplayName": "AppleDroid",', 2),
               ('"TEST_HOST": "$(BUILT_PRODUCTS_DIR)/Andarium.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Andarium",', '"TEST_HOST": "$(BUILT_PRODUCTS_DIR)/AppleDroid.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/AppleDroid",', 1),
               ('"TEST_TARGET_NAME": "Andarium",', '"TEST_TARGET_NAME": "AppleDroid",', 1),
+              ('"PRODUCT_BUNDLE_IDENTIFIER": "com.imxieyi.AndariumTests",', '"PRODUCT_BUNDLE_IDENTIFIER": "com.rabotec.appledroid.tests",', 1),
+              ('"PRODUCT_BUNDLE_IDENTIFIER": "com.imxieyi.AndariumUITests",', '"PRODUCT_BUNDLE_IDENTIFIER": "com.rabotec.appledroid.uitests",', 1),
+              ('"PRODUCT_BUNDLE_IDENTIFIER": "com.imxieyi.AndariumPreview",', '"PRODUCT_BUNDLE_IDENTIFIER": "com.rabotec.appledroid.preview",', 1),
+              ('"PRODUCT_BUNDLE_IDENTIFIER": "com.imxieyi.AndariumPreviewUITests",', '"PRODUCT_BUNDLE_IDENTIFIER": "com.rabotec.appledroid.preview.uitests",', 1),
+              ('"product-name": "AndariumCore",', '"product-name": "AppleDroidCore",', 3),
+              ('"product-name": "AndariumCoreTestSupport",', '"product-name": "AppleDroidCoreTestSupport",', 2),
+              ('"APP_ICON_NAME": "DuskJade",', '"APP_ICON_NAME": "RabotecAppIcon",', 1),
+              ('"ASSETCATALOG_COMPILER_APPICON_NAME": "DuskJade",', '"ASSETCATALOG_COMPILER_APPICON_NAME": "RabotecAppIcon",', 1),
           ]
           config, membership_count = re.subn(
               r'("target-membership"\s*:\s*\[\s*)"Andarium"',
@@ -135,21 +129,130 @@ jobs:
               if actual != expected:
                   raise SystemExit(f"Project identity migration expected {expected} matches for {old!r}, found {actual}")
               config = config.replace(old, new, expected)
+          # Rename test and preview target/product names without breaking folder paths on disk.
+          for target_old, target_new in [
+              ("AndariumPreviewUITests", "AppleDroidPreviewUITests"),
+              ("AndariumPreview", "AppleDroidPreview"),
+              ("AndariumUITests", "AppleDroidUITests"),
+              ("AndariumTests", "AppleDroidTests"),
+          ]:
+              config = config.replace(f'"name": "{target_old}"', f'"name": "{target_new}"')
+              config = config.replace(f'"product": "Products/{target_old}.', f'"product": "Products/{target_new}.')
+              config = config.replace(f'"<PRODUCTS>/{target_old}.', f'"<PRODUCTS>/{target_new}.')
+              config = config.replace(f'"{target_old}/resources"', f'"{target_new}/resources"')
+              config = config.replace(f'"test-host-target": "{target_old}"', f'"test-host-target": "{target_new}"')
+              config = config.replace(f'"TEST_TARGET_NAME": "{target_old}"', f'"TEST_TARGET_NAME": "{target_new}"')
+              config = re.sub(
+                  rf'("target-membership"\s*:\s*\[\s*(?:"[^"]+",\s*)*)"{target_old}"',
+                  rf'\1"{target_new}"',
+                  config,
+              )
+              config = re.sub(rf'(^\s*)"{target_old}",', rf'\1"{target_new}",', config, flags=re.MULTILINE)
           config = config.replace("Andarium uses ", "AppleDroid uses ")
           project.write_text(config)
 
+          base_xcconfig = Path("source/Andarium/Config/Andarium.xcconfig")
+          base_xcconfig.write_text(
+              base_xcconfig.read_text().replace(
+                  "APP_ICON_NAME = DuskJade",
+                  "APP_ICON_NAME = RabotecAppIcon\nAPP_ICON_ABSENT_RabotecAppIcon = DuskJade.icon DuskEmber.icon",
+                  1,
+              )
+          )
+          alt_xcconfig = Path("source/Andarium/Config/AltStore.xcconfig")
+          alt_xcconfig.write_text(
+              alt_xcconfig.read_text().replace("APP_ICON_NAME = DuskEmber", "APP_ICON_NAME = RabotecAppIcon", 1)
+          )
+
           scheme_dir = Path("source/Andarium/Andarium.xcodeproj/xcshareddata/xcschemes")
-          scheme = scheme_dir / "Andarium.xcscheme"
-          scheme_text = scheme.read_text()
-          for old, new, expected in [
-              ('BuildableName = "Andarium.app"', 'BuildableName = "AppleDroid.app"', 2),
-              ('BlueprintName = "Andarium"', 'BlueprintName = "AppleDroid"', 2),
+          for old_name, new_name in [
+              ("Andarium.xcscheme", "AppleDroid.xcscheme"),
+              ("AndariumAltStore.xcscheme", "AppleDroidAltStore.xcscheme"),
+              ("AndariumPreview.xcscheme", "AppleDroidPreview.xcscheme"),
           ]:
-              if scheme_text.count(old) != expected:
-                  raise SystemExit(f"Scheme migration expected {expected} matches for {old!r}")
-              scheme_text = scheme_text.replace(old, new)
-          (scheme_dir / "AppleDroid.xcscheme").write_text(scheme_text)
-          scheme.unlink()
+              scheme = scheme_dir / old_name
+              if not scheme.exists():
+                  raise SystemExit(f"Missing expected scheme {scheme}")
+              text = scheme.read_text()
+              text = text.replace("container:Andarium.xcodeproj", "container:AppleDroid.xcodeproj")
+              text = text.replace("AndariumPreviewUITests", "AppleDroidPreviewUITests")
+              text = text.replace("AndariumPreview", "AppleDroidPreview")
+              text = text.replace('BuildableName = "Andarium.app"', 'BuildableName = "AppleDroid.app"')
+              text = text.replace('BlueprintName = "Andarium"', 'BlueprintName = "AppleDroid"')
+              (scheme_dir / new_name).write_text(text)
+              scheme.unlink()
+
+          # Rename the .xcodeproj bundle itself so Xcode shows AppleDroid at the top.
+          old_proj = Path("source/Andarium/Andarium.xcodeproj")
+          new_proj = Path("source/Andarium/AppleDroid.xcodeproj")
+          if new_proj.exists():
+              shutil.rmtree(new_proj)
+          old_proj.rename(new_proj)
+
+          # Rename Swift package name, library products, and probe schemes in Package.swift
+          # while preserving on-disk paths so existing symlinks remain intact.
+          pkg = Path("source/Andarium/AndariumCore/Package.swift")
+          pkg_text = pkg.read_text()
+          for old, new in [
+              ('name: "AndariumCore",', 'name: "AppleDroidCore",'),
+              ('"AndariumCoreTestSupport"', '"AppleDroidCoreTestSupport"'),
+              ('"AndariumFeedbackLogic"', '"AppleDroidFeedbackLogic"'),
+              ('"AndariumFollowXLogic"', '"AppleDroidFollowXLogic"'),
+              ('"AndariumCore"', '"AppleDroidCore"'),
+              ('"andarium-gamepad-probe"', '"appledroid-gamepad-probe"'),
+              ('"andarium-bluetooth-probe"', '"appledroid-bluetooth-probe"'),
+              ('"AndariumCoreTests"', '"AppleDroidCoreTests"'),
+          ]:
+              pkg_text = pkg_text.replace(old, new)
+          pkg_text = pkg_text.replace(
+              '            dependencies: [.product(name: "GuestHostCore", package: "Core")],\n            resources:',
+              '            dependencies: [.product(name: "GuestHostCore", package: "Core")],\n            path: "Sources/AndariumCore",\n            resources:',
+              1,
+          )
+          pkg_text = pkg_text.replace(
+              '            name: "AppleDroidCoreTestSupport",\n            dependencies: ["AppleDroidCore"]',
+              '            name: "AppleDroidCoreTestSupport",\n            dependencies: ["AppleDroidCore"],\n            path: "Sources/AndariumCoreTestSupport"',
+              1,
+          )
+          pkg_text = pkg_text.replace(
+              '            name: "AppleDroidFeedbackLogic",\n            dependencies: ["AppleDroidCore"],\n            swiftSettings:',
+              '            name: "AppleDroidFeedbackLogic",\n            dependencies: ["AppleDroidCore"],\n            path: "Sources/AndariumFeedbackLogic",\n            swiftSettings:',
+              1,
+          )
+          pkg_text = pkg_text.replace(
+              '            name: "AppleDroidFollowXLogic",\n            swiftSettings:',
+              '            name: "AppleDroidFollowXLogic",\n            path: "Sources/AndariumFollowXLogic",\n            swiftSettings:',
+              1,
+          )
+          pkg_text = pkg_text.replace(
+              '            name: "appledroid-gamepad-probe",\n            dependencies: [\n                "AppleDroidCore",\n                .product(name: "GuestHostCoreTestSupport", package: "Core"),\n            ]',
+              '            name: "appledroid-gamepad-probe",\n            dependencies: [\n                "AppleDroidCore",\n                .product(name: "GuestHostCoreTestSupport", package: "Core"),\n            ],\n            path: "Sources/andarium-gamepad-probe"',
+              1,
+          )
+          pkg_text = pkg_text.replace(
+              '            name: "appledroid-bluetooth-probe",\n            dependencies: ["AppleDroidCore", "AppleDroidCoreTestSupport"]',
+              '            name: "appledroid-bluetooth-probe",\n            dependencies: ["AppleDroidCore", "AppleDroidCoreTestSupport"],\n            path: "Sources/andarium-bluetooth-probe"',
+              1,
+          )
+          pkg_text = pkg_text.replace(
+              '            name: "AppleDroidCoreTests",\n            dependencies: [\n                "AppleDroidCore", "AppleDroidCoreTestSupport", "AppleDroidFeedbackLogic", "AppleDroidFollowXLogic",\n                .product(name: "GuestHostCoreTestSupport", package: "Core"),\n            ]',
+              '            name: "AppleDroidCoreTests",\n            dependencies: [\n                "AppleDroidCore", "AppleDroidCoreTestSupport", "AppleDroidFeedbackLogic", "AppleDroidFollowXLogic",\n                .product(name: "GuestHostCoreTestSupport", package: "Core"),\n            ],\n            path: "Tests/AndariumCoreTests"',
+              1,
+          )
+          pkg.write_text(pkg_text)
+
+          for swift_file in Path("source/Andarium").rglob("*.swift"):
+              if swift_file.is_symlink():
+                  continue
+              text = swift_file.read_text()
+              updated = (
+                  text.replace("import AndariumCoreTestSupport", "import AppleDroidCoreTestSupport")
+                      .replace("import AndariumCore", "import AppleDroidCore")
+                      .replace("@testable import Andarium\n", "@testable import AppleDroid\n")
+              )
+              if updated != text:
+                  swift_file.write_text(updated)
+
 
           shutil.copyfile(
               Path("branding/RabotecOnboarding.swift"),
@@ -179,23 +282,98 @@ jobs:
                   if updated != original:
                       catalog.write_text(updated)
 
-          assets = Path("source/Andarium/Andarium/Shared/Assets.xcassets")
-          assets.mkdir(parents=True, exist_ok=True)
-          for name in ("RabotecBrandLogo", "RabotecBrandMarkMono"):
-              image_set = assets / f"{name}.imageset"
-              image_set.mkdir(parents=True, exist_ok=True)
-              shutil.copyfile(Path("branding") / f"{name}.svg", image_set / f"{name}.svg")
-              (image_set / "Contents.json").write_text(
-                  '{"images":[{"filename":"' + name + '.svg","idiom":"universal"}],"info":{"author":"xcode","version":1}}\n'
-              )
-          icon_set = assets / "RabotecAppIcon.appiconset"
-          icon_set.mkdir(parents=True, exist_ok=True)
-          shutil.copyfile(Path("branding/RabotecAppIcon.svg"), icon_set / "RabotecAppIcon.svg")
-          (icon_set / "Contents.json").write_text(
-              '{"images":[{"filename":"RabotecAppIcon.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"author":"xcode","version":1}}\n'
+          # Replace the upstream StackMark logo across Welcome, Info, End and Update views
+          # with the official Rabotec brand mark.
+          stack_mark = Path("source/Andarium/Andarium/Shared/StackMark.swift")
+          stack_mark.write_text(
+              "// SPDX-License-Identifier: GPL-2.0-or-later\n\n"
+              "import SwiftUI\n\n"
+              "struct StackMark: View {\n"
+              "    @Environment(\\.colorScheme) private var colorScheme\n"
+              "    var lit: Bool\n"
+              "    var width: CGFloat = 150\n"
+              "    var fault = false\n\n"
+              "    var body: some View {\n"
+              "        Image(colorScheme == .dark ? \"RabotecBrandMarkMono\" : \"RabotecBrandLogo\")\n"
+              "            .resizable()\n"
+              "            .scaledToFit()\n"
+              "            .frame(width: width, height: width)\n"
+              "            .opacity(lit || fault ? 1.0 : 0.72)\n"
+              "            .saturation(lit || fault ? 1.0 : 0.35)\n"
+              "            .shadow(\n"
+              "                color: (fault ? Color.red : Color(red: 0.36, green: 0.82, blue: 0.02))\n"
+              "                    .opacity(lit || fault ? 0.28 : 0.0),\n"
+              "                radius: 14, y: 4\n"
+              "            )\n"
+              "            .accessibilityHidden(true)\n"
+              "    }\n"
+              "}\n\n"
+              "extension Color {\n"
+              "    init(hex: UInt32) {\n"
+              "        self.init(\n"
+              "            red: Double((hex >> 16) & 0xFF) / 255,\n"
+              "            green: Double((hex >> 8) & 0xFF) / 255,\n"
+              "            blue: Double(hex & 0xFF) / 255\n"
+              "        )\n"
+              "    }\n"
+              "}\n"
           )
 
+          # Brand InfoSheet with RABOTEC company, ReBuild By Amin Najafi credit, and AppleDroid repo URL.
+          sheets = Path("source/Andarium/Andarium/Shared/Sheets.swift")
+          sheets_text = sheets.read_text()
+          old_url = 'static let projectURL = URL(string: "https://github.com/imxieyi/Kernarium")!'
+          new_url = 'static let projectURL = URL(string: "https://github.com/aminajafi/AppleDroid")!'
+          if sheets_text.count(old_url) != 1:
+              raise SystemExit(f"Expected one InfoSheet projectURL, found {sheets_text.count(old_url)}")
+          sheets_text = sheets_text.replace(old_url, new_url, 1)
+
+          old_header = (
+              '                        VStack(alignment: .leading, spacing: 2) {\n'
+              '                            Text("AppleDroid").font(.title3.weight(.semibold))\n'
+              '                            Text("Version \\(model.system.appVersion)")\n'
+              '                                .font(.subheadline)\n'
+              '                                .foregroundStyle(.secondary)\n'
+              '                        }'
+          )
+          new_header = (
+              '                        VStack(alignment: .leading, spacing: 2) {\n'
+              '                            Text("RABOTEC AppleDroid").font(.title3.weight(.semibold))\n'
+              '                            Text("Version \\(model.system.appVersion)")\n'
+              '                                .font(.subheadline)\n'
+              '                                .foregroundStyle(.secondary)\n'
+              '                            Text("RABOTEC · ReBuild By Amin Najafi")\n'
+              '                                .font(.caption)\n'
+              '                                .foregroundStyle(.secondary)\n'
+              '                        }'
+          )
+          if sheets_text.count(old_header) != 1:
+              raise SystemExit(f"Expected one InfoSheet header, found {sheets_text.count(old_header)}")
+          sheets_text = sheets_text.replace(old_header, new_header, 1)
+
+          old_sys = '                Section("System info") {'
+          new_sys = (
+              '                Section("About") {\n'
+              '                    LabeledContent("Application", value: "RABOTEC AppleDroid")\n'
+              '                    LabeledContent("Company", value: "RABOTEC")\n'
+              '                    LabeledContent("ReBuild By", value: "Amin Najafi")\n'
+              '                }\n'
+              '                Section("System info") {'
+          )
+          if sheets_text.count(old_sys) != 1:
+              raise SystemExit(f"Expected one System info section, found {sheets_text.count(old_sys)}")
+          sheets_text = sheets_text.replace(old_sys, new_sys, 1)
+          sheets.write_text(sheets_text)
+
+          for json_name in ("WhatsNew.json", "WhatsNewJIT.json"):
+              json_path = Path("source/Andarium/Andarium/Shared") / json_name
+              if json_path.exists():
+                  json_path.write_text(json_path.read_text().replace("Andarium", "AppleDroid"))
+
           PY
+          python3 "$GITHUB_WORKSPACE/scripts/stage_brand_assets.py" \
+            --branding "$GITHUB_WORKSPACE/branding" \
+            --assets "$GITHUB_WORKSPACE/source/Andarium/Andarium/Shared/Assets.xcassets"
           git -C source diff --check
           git -C source status --short
 
@@ -204,7 +382,7 @@ jobs:
           cp "$GITHUB_WORKSPACE/patches/VirtualSceneCamera.swift" source/Andarium/Andarium/Shared/VirtualSceneCamera.swift
           cp "$GITHUB_WORKSPACE/patches/virtual_scene_frame_bridge.h" source/darwin/device/camera/virtual_scene_frame_bridge.h
           cp "$GITHUB_WORKSPACE/patches/virtual_scene_frame_bridge.h" source/darwin/platform/synthetic_camera/virtual_scene_frame_bridge.h
-          cp "$GITHUB_WORKSPACE/patches/virtual_scene_frame_bridge.cpp" source/darwin/device/camera/virtual_scene_frame_bridge.cpp
+          cp "$GITHUB_WORKSPACE/patches/virtual_scene_frame_bridge.cpp" source/darwin/platform/synthetic_camera/virtual_scene_frame_bridge.cpp
           python3 - <<'PY'
           from pathlib import Path
           path = Path("source/darwin/platform/synthetic_camera/synthetic_camera.cpp")
@@ -217,9 +395,9 @@ jobs:
               source = source.replace(needle, needle + '\n' + include, 1)
           marker = '        delegate_.cameraFrame(camera, std::move(frame));'
           injected = '''        // The virtual-scene profile must never leak the synthetic test chart.
-        // Scale the editor's NV12 frame to the guest's negotiated stream size.
-        bool sceneFrameReady = false;
-        {
+                  // Scale the editor's NV12 frame to the guest's negotiated stream size.
+                  bool sceneFrameReady = false;
+                  {
             constexpr std::uint32_t sceneWidth = 1280;
             constexpr std::uint32_t sceneHeight = 720;
             static thread_local std::vector<std::uint8_t> sceneY(
@@ -292,9 +470,9 @@ jobs:
                     }
                 }
             }
-        }
-        if (!sceneFrameReady) return;
-        delegate_.cameraFrame(camera, std::move(frame));'''
+                  }
+                  if (!sceneFrameReady) return;
+                  delegate_.cameraFrame(camera, std::move(frame));'''
           if source.count(marker) != 1:
               raise SystemExit(f"Expected one synthetic frame delivery point, found {source.count(marker)}")
           path.write_text(source.replace(marker, injected, 1))
@@ -302,7 +480,7 @@ jobs:
           # scaling/cropping with the platform's own NV12 transform contract.
           source = path.read_text()
           jpeg = """                result.jpeg = encodeSyntheticJpeg(picture.luma.data(), picture.width, picture.chroma.data(),
-                                                  picture.width, picture.width, picture.height, request.jpegQuality);"""
+                                                            picture.width, picture.width, picture.height, request.jpegQuality);"""
           replacement = """                // If the virtual-scene producer has published a frame, make the still
                 // from that same scene rather than the synthetic test chart. The
                 // platform transformer handles the requested JPEG dimensions.
@@ -349,7 +527,7 @@ jobs:
           path = Path("source/darwin/platform/synthetic_camera/CMakeLists.txt")
           source = path.read_text()
           old = "add_library(uml_synthetic_camera STATIC synthetic_camera.cpp synthetic_jpeg.mm)"
-          new = "add_library(uml_synthetic_camera STATIC synthetic_camera.cpp synthetic_jpeg.mm ../../device/camera/virtual_scene_frame_bridge.cpp)"
+          new = "add_library(uml_synthetic_camera STATIC synthetic_camera.cpp synthetic_jpeg.mm virtual_scene_frame_bridge.cpp)"
           if source.count(old) != 1:
               raise SystemExit("Expected one uml_synthetic_camera declaration")
           path.write_text(source.replace(old, new, 1))
@@ -435,11 +613,11 @@ jobs:
           path = Path("source/Kernarium/Runtime/KernariumRuntime.mm")
           source = path.read_text()
           needle = """    const auto choice = kernarium::camera::parseSource(
-        std::getenv(kernarium::camera::sourceVariable));"""
+                  std::getenv(kernarium::camera::sourceVariable));"""
           replacement = """    const char* rabotecVirtualScene = std::getenv("RABOTEC_VIRTUAL_SCENE_CAMERA");
-    const auto choice = rabotecVirtualScene && std::strcmp(rabotecVirtualScene, "1") == 0
-        ? kernarium::camera::parseSource("synthetic:virtual-scene")
-        : kernarium::camera::parseSource(std::getenv(kernarium::camera::sourceVariable));"""
+              const auto choice = rabotecVirtualScene && std::strcmp(rabotecVirtualScene, "1") == 0
+                  ? kernarium::camera::parseSource("synthetic:virtual-scene")
+                  : kernarium::camera::parseSource(std::getenv(kernarium::camera::sourceVariable));"""
           if source.count(needle) != 1:
               raise SystemExit("Expected one camera source selection point")
           source = source.replace(needle, replacement, 1)
@@ -450,16 +628,16 @@ jobs:
           path = Path("source/Andarium/Andarium/Live/LiveRuntime.swift")
           source = path.read_text()
           camera_plan = """    nonisolated static func cameraReservePlan(for policy: MemoryPolicy, calibration: URL?) -> CameraReservePlan {
-        _ = kernarium_runtime_loader_select(androidFlavor)"""
+                  _ = kernarium_runtime_loader_select(androidFlavor)"""
           camera_plan_replacement = """    nonisolated static func cameraReservePlan(for policy: MemoryPolicy, calibration: URL?) -> CameraReservePlan {
-        // Camera discovery is cached during reserve planning, before the guest starts.
-        // Select the virtual source before the first loader call, not merely before boot.
-        if UserDefaults.standard.bool(forKey: "rabotec.virtualSceneCamera.enabled") {
+                  // Camera discovery is cached during reserve planning, before the guest starts.
+                  // Select the virtual source before the first loader call, not merely before boot.
+                  if UserDefaults.standard.bool(forKey: "rabotec.virtualSceneCamera.enabled") {
             setenv("RABOTEC_VIRTUAL_SCENE_CAMERA", "1", 1)
-        } else {
+                  } else {
             unsetenv("RABOTEC_VIRTUAL_SCENE_CAMERA")
-        }
-        _ = kernarium_runtime_loader_select(androidFlavor)"""
+                  }
+                  _ = kernarium_runtime_loader_select(androidFlavor)"""
           if source.count(camera_plan) != 1:
               raise SystemExit("Expected one camera reserve planner entry")
           source = source.replace(camera_plan, camera_plan_replacement, 1)
@@ -551,9 +729,9 @@ jobs:
         run: |
           swift build --package-path formatter-source --configuration release --product xcprojformatter
           formatter="$GITHUB_WORKSPACE/formatter-source/.build/release/xcprojformatter"
-          "$formatter" --update source/Andarium/Andarium.xcodeproj
-          "$formatter" source/Andarium/Andarium.xcodeproj | diff -u source/Andarium/Andarium.xcodeproj/project.xcproj -
-          xcodebuild -list -project source/Andarium/Andarium.xcodeproj
+          "$formatter" --update source/Andarium/AppleDroid.xcodeproj
+          "$formatter" source/Andarium/AppleDroid.xcodeproj | diff -u source/Andarium/AppleDroid.xcodeproj/project.xcproj -
+          xcodebuild -list -project source/Andarium/AppleDroid.xcodeproj
 
       - name: Install build tools
         run: |
@@ -577,7 +755,7 @@ jobs:
           cmake --version
           ninja --version
 
-      - name: Download pinned upstream runtime artifacts
+      - name: Download pinned AppleDroid runtime artifacts
         env:
           PREBUILT: ${{ runner.temp }}/appledroid-upstream-prebuilt
         run: |
@@ -621,16 +799,15 @@ jobs:
         working-directory: source
         run: |
           xcodebuild -resolvePackageDependencies \
-            -project Andarium/Andarium.xcodeproj -scheme AppleDroid
+            -project Andarium/AppleDroid.xcodeproj -scheme AppleDroid
 
       - name: Archive unsigned app
         working-directory: source
         env:
           ARCHIVE_PATH: ${{ runner.temp }}/RABOTEC-AppleDroid.xcarchive
         run: |
-          rsvg-convert -w 1024 -h 1024 Andarium/Andarium/Shared/Assets.xcassets/RabotecAppIcon.appiconset/RabotecAppIcon.svg -o Andarium/Andarium/Shared/Assets.xcassets/RabotecAppIcon.appiconset/RabotecAppIcon.png
           xcodebuild archive \
-            -project Andarium/Andarium.xcodeproj \
+            -project Andarium/AppleDroid.xcodeproj \
             -scheme AppleDroid \
             -destination 'generic/platform=iOS' \
             -archivePath "$ARCHIVE_PATH" \

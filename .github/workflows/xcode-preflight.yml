@@ -1,0 +1,55 @@
+name: AppleDroid Xcode Preflight
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "branding/**"
+      - "patches/VirtualSceneCamera.swift"
+      - ".github/workflows/xcode-preflight.yml"
+  push:
+    branches:
+      - fix/rabotec-app-icon-png
+    paths:
+      - "branding/**"
+      - "patches/VirtualSceneCamera.swift"
+      - ".github/workflows/xcode-preflight.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  xcode-preflight:
+    name: Verify Xcode, SVG rasterization and Swift syntax
+    runs-on: xcode-27
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Report Xcode toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+      - name: Validate official PNG brand assets with sips and stage_brand_assets.py
+        run: |
+          python3 scripts/stage_brand_assets.py \
+            --branding branding \
+            --assets "$RUNNER_TEMP/AppleDroid-Assets.xcassets"
+          sips -g pixelWidth -g pixelHeight branding/RabotecAppIcon.png
+          python3 - "$RUNNER_TEMP/AppleDroid-Assets.xcassets/RabotecAppIcon.appiconset/RabotecAppIcon.png" <<'PY'
+          import pathlib, struct, sys
+          p = pathlib.Path(sys.argv[1])
+          data = p.read_bytes()
+          assert data[:8] == bytes((137,80,78,71,13,10,26,10)), "Invalid PNG signature"
+          assert struct.unpack(">II", data[16:24]) == (1024,1024), "Incorrect PNG dimensions"
+          print("PASS PNG brand asset validation: valid 1024x1024 PNG")
+          PY
+      - name: Parse virtual scene and onboarding Swift sources
+        run: |
+          swiftc -frontend -parse patches/VirtualSceneCamera.swift
+          swiftc -frontend -parse branding/RabotecOnboarding.swift

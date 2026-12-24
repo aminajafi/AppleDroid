@@ -17,21 +17,27 @@ extern "C" {
  * independent of UIKit/SceneKit and can be consumed by the platform Camera
  * implementation without crossing Swift object lifetimes.
  */
-int kernarium_virtual_scene_publish_nv12(
+#if defined(__GNUC__) || defined(__clang__)
+#define KERNARIUM_VIRTUAL_SCENE_EXPORT __attribute__((used, visibility("default")))
+#else
+#define KERNARIUM_VIRTUAL_SCENE_EXPORT
+#endif
+
+KERNARIUM_VIRTUAL_SCENE_EXPORT int kernarium_virtual_scene_publish_nv12(
     const uint8_t* luma, size_t luma_stride,
     const uint8_t* chroma, size_t chroma_stride,
     uint32_t width, uint32_t height,
     uint64_t timestamp_nanoseconds);
 
-int kernarium_virtual_scene_copy_latest_nv12(
+KERNARIUM_VIRTUAL_SCENE_EXPORT int kernarium_virtual_scene_copy_latest_nv12(
     uint8_t* luma, size_t luma_capacity, size_t* luma_stride,
     uint8_t* chroma, size_t chroma_capacity, size_t* chroma_stride,
     uint32_t* width, uint32_t* height,
     uint64_t* timestamp_nanoseconds,
     uint64_t* sequence);
 
-uint64_t kernarium_virtual_scene_frame_sequence(void);
-void kernarium_virtual_scene_clear_frames(void);
+KERNARIUM_VIRTUAL_SCENE_EXPORT uint64_t kernarium_virtual_scene_frame_sequence(void);
+KERNARIUM_VIRTUAL_SCENE_EXPORT void kernarium_virtual_scene_clear_frames(void);
 
 #ifdef __cplusplus
 }
