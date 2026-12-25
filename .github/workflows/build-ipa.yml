@@ -715,6 +715,37 @@ jobs:
           }"""
           path.write_text(source[:start] + new + source[end:])
 
+          settings = Path("source/Andarium/Andarium/Shared/Settings.swift")
+          s_text = settings.read_text()
+          s_state = "    @State private var portForwardingOpen = false"
+          s_state_new = s_state + "\n    @State private var virtualSceneOpen = false"
+          if s_text.count(s_state) != 1:
+              raise SystemExit("Expected one portForwardingOpen state in Settings.swift")
+          s_text = s_text.replace(s_state, s_state_new, 1)
+
+          s_perf = "                    if normalSession { PerformanceSection() }"
+          s_perf_new = s_perf + (
+              '\n                    if normalSession {\n'
+              '                        Section("Location & Virtual Camera") {\n'
+              '                            LocationRow()\n'
+              '                            Button { virtualSceneOpen = true } label: {\n'
+              '                                rowLabel("Configure virtual scene", symbol: "view.3d")\n'
+              '                            }\n'
+              '                            .foregroundStyle(.primary)\n'
+              '                        }\n'
+              '                    }'
+          )
+          if s_text.count(s_perf) != 1:
+              raise SystemExit("Expected one PerformanceSection() in Settings.swift")
+          s_text = s_text.replace(s_perf, s_perf_new, 1)
+
+          s_sheet = "        #if FEEDBACK_MAIL\n        .sendFeedbackSheet(model)\n        #endif"
+          s_sheet_new = "        .sheet(isPresented: $virtualSceneOpen) { VirtualSceneCamera() }\n" + s_sheet
+          if s_text.count(s_sheet) != 1:
+              raise SystemExit("Expected one sendFeedbackSheet in Settings.swift")
+          s_text = s_text.replace(s_sheet, s_sheet_new, 1)
+          settings.write_text(s_text)
+
           PY
           git -C source diff --check
 

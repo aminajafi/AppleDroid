@@ -58,10 +58,6 @@ private struct RabotecOnboardingView: View {
                     .fixedSize(horizontal: false, vertical: true).padding(14)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18)).padding(.horizontal, 20)
-                    Button(action: onContinue) {
-                        HStack(spacing: 10) { Text("Continue with LineageOS"); Image(systemName: "arrow.right") }
-                            .font(.body.weight(.semibold)).frame(maxWidth: .infinity).frame(height: 54)
-                    }.buttonStyle(.borderedProminent).tint(Color(red: 0.34, green: 0.76, blue: 0.02)).padding(.horizontal, 20)
                     VStack(spacing: 6) {
                         Text("RABOTEC AppleDroid").font(.caption.weight(.semibold))
                         Text("Company: RABOTEC · ReBuild By Amin Najafi").font(.caption2).foregroundStyle(.secondary)
@@ -69,8 +65,21 @@ private struct RabotecOnboardingView: View {
                             Label("GitHub Repository", systemImage: "chevron.left.forwardslash.chevron.right")
                                 .font(.caption2.weight(.medium))
                         }
-                    }.padding(.bottom, 28)
+                    }.padding(.bottom, 16)
                 }.frame(maxWidth: 520).frame(maxWidth: .infinity)
+            }
+            .safeAreaInset(edge: .bottom) {
+                Button(action: onContinue) {
+                    HStack(spacing: 10) { Text("Continue with LineageOS"); Image(systemName: "arrow.right") }
+                        .font(.body.weight(.semibold)).frame(maxWidth: .infinity).frame(height: 52)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Color(red: 0.34, green: 0.76, blue: 0.02))
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
+                .frame(maxWidth: 520)
+                .frame(maxWidth: .infinity)
+                .background(.bar)
             }
         }.statusBarHidden(false).onAppear {
             guard !reduceMotion else { return }

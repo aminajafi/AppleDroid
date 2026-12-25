@@ -10,32 +10,43 @@ import simd
 import SwiftUI
 import UIKit
 
+@MainActor
+@Observable
+private final class VirtualSceneStore {
+    static let shared = VirtualSceneStore()
+    var sceneImages: [UIImage] = []
+    var cameraPosition = SIMD3<Float>(0, 1.6, 4)
+    var cameraYaw: Float = 0
+    var cameraPitch: Float = 0
+    var placementSurface: PlacementSurface = .back
+    let scene: SCNScene
+
+    private init() {
+        scene = VirtualSceneCamera.makeScene()
+    }
+}
+
 /// A lightweight, editable 3D scene used to compose the virtual camera view.
 /// The guest-camera frame bridge is deliberately kept separate from this UI.
 struct VirtualSceneCamera: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage("rabotec.virtualSceneCamera.enabled") private var virtualCameraEnabled = false
     @State private var selectedPhotos: [PhotosPickerItem] = []
-    @State private var sceneImages: [UIImage] = []
-    @State private var cameraPosition = SIMD3<Float>(0, 1.6, 4)
-    @State private var cameraYaw: Float = 0
-    @State private var cameraPitch: Float = 0
-    @State private var placementSurface: PlacementSurface = .back
+    @State private var store = VirtualSceneStore.shared
     @State private var lastDragTranslation = CGSize.zero
-    @State private var scene = Self.makeScene()
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 14) {
-                ScenePreview(scene: scene, cameraPosition: cameraPosition, yaw: cameraYaw, pitch: cameraPitch, isPublishing: virtualCameraEnabled)
+                ScenePreview(scene: store.scene, cameraPosition: store.cameraPosition, yaw: store.cameraYaw, pitch: store.cameraPitch, isPublishing: virtualCameraEnabled)
                     .simultaneousGesture(
                         DragGesture(minimumDistance: 8)
                             .onChanged { value in
                                 let dx = Float(value.translation.width - lastDragTranslation.width) * 0.004
                                 let dy = Float(value.translation.height - lastDragTranslation.height) * 0.004
                                 lastDragTranslation = value.translation
-                                cameraYaw -= dx
-                                cameraPitch = min(max(cameraPitch - dy, -0.9), 0.9)
+                                store.cameraYaw -= dx
+                                store.cameraPitch = min(max(store.cameraPitch - dy, -0.9), 0.9)
                             }
                             .onEnded { _ in lastDragTranslation = .zero }
                     )
@@ -62,7 +73,7 @@ struct VirtualSceneCamera: View {
                     .tint(.green)
 
                 HStack(spacing: 12) {
-                    Picker("Place images on", selection: $placementSurface) {
+                    Picker("Place images on", selection: $store.placementSurface) {
                         ForEach(PlacementSurface.allCases) { surface in
                             Text(surface.title).tag(surface)
                         }
@@ -116,12 +127,12 @@ struct VirtualSceneCamera: View {
 
     private func moveButton(_ symbol: String, dx: Float = 0, dz: Float = 0, yaw: Float = 0, pitch: Float = 0) -> some View {
         Button {
-            let cosine = cos(cameraYaw)
-            let sine = sin(cameraYaw)
-            cameraPosition.x += dx * cosine + dz * sine
-            cameraPosition.z += dz * cosine - dx * sine
-            cameraYaw += yaw
-            cameraPitch = min(max(cameraPitch + pitch, -0.9), 0.9)
+            let cosine = cos(store.cameraYaw)
+            let sine = sin(store.cameraYaw)
+            store.cameraPosition.x += dx * cosine + dz * sine
+            store.cameraPosition.z += dz * cosine - dx * sine
+            store.cameraYaw += yaw
+            store.cameraPitch = min(max(store.cameraPitch + pitch, -0.9), 0.9)
         } label: {
             Image(systemName: symbol).frame(width: 38, height: 34)
         }
@@ -129,16 +140,16 @@ struct VirtualSceneCamera: View {
     }
 
     private func moveButtonAction(forward: Float = 0, strafe: Float = 0) {
-        let cosine = cos(cameraYaw)
-        let sine = sin(cameraYaw)
-        cameraPosition.x += strafe * cosine + forward * sine
-        cameraPosition.z += -forward * cosine + strafe * sine
+        let cosine = cos(store.cameraYaw)
+        let sine = sin(store.cameraYaw)
+        store.cameraPosition.x += strafe * cosine + forward * sine
+        store.cameraPosition.z += -forward * cosine + strafe * sine
     }
 
     private func resetCamera() {
-        cameraPosition = SIMD3<Float>(0, 1.6, 4)
-        cameraYaw = 0
-        cameraPitch = 0
+        store.cameraPosition = SIMD3<Float>(0, 1.6, 4)
+        store.cameraYaw = 0
+        store.cameraPitch = 0
     }
 
     @MainActor
@@ -146,35 +157,53 @@ struct VirtualSceneCamera: View {
         var imported: [UIImage] = []
         for item in items {
             guard let data = try? await item.loadTransferable(type: Data.self),
-                  let image = UIImage(data: data) else { continue }
-            imported.append(image)
+                  let raw = UIImage(data: data) else { continue }
+            imported.append(Self.normalizedOrientation(raw))
         }
         guard !imported.isEmpty else { return }
-        sceneImages.append(contentsOf: imported)
+        store.sceneImages.append(contentsOf: imported)
         for (index, image) in imported.enumerated() {
             let material = SCNMaterial()
             material.diffuse.contents = image
+            material.diffuse.wrapS = .clamp
+            material.diffuse.wrapT = .clamp
             material.isDoubleSided = true
-            let plane = SCNPlane(width: 1.35, height: 0.9)
+            let maxDimension: CGFloat = 1.35
+            let width = max(image.size.width, 1)
+            let height = max(image.size.height, 1)
+            let aspect = width / height
+            let planeWidth = aspect >= 1 ? maxDimension : maxDimension * aspect
+            let planeHeight = aspect >= 1 ? maxDimension / aspect : maxDimension
+            let plane = SCNPlane(width: planeWidth, height: planeHeight)
             plane.materials = [material]
             let panel = SCNNode(geometry: plane)
-            let slot = sceneImages.count - imported.count + index
+            let slot = store.sceneImages.count - imported.count + index
             let column = Float((slot % 3) - 1) * 1.55
             let row = Float(slot / 3)
-            switch placementSurface {
+            switch store.placementSurface {
             case .back:
-                panel.position = SCNVector3(column, 1.65 - row * 1.05, -3.95)
+                panel.position = SCNVector3(column, 1.65 - row * 1.25, -3.95)
             case .left:
-                panel.position = SCNVector3(-3.95, 1.65 - row * 1.05, column)
+                panel.position = SCNVector3(-3.95, 1.65 - row * 1.25, column)
                 panel.eulerAngles.y = .pi / 2
             case .right:
-                panel.position = SCNVector3(3.95, 1.65 - row * 1.05, -column)
+                panel.position = SCNVector3(3.95, 1.65 - row * 1.25, -column)
                 panel.eulerAngles.y = -.pi / 2
             case .front:
-                panel.position = SCNVector3(-column, 1.65 - row * 1.05, 3.95)
+                panel.position = SCNVector3(-column, 1.65 - row * 1.25, 3.95)
                 panel.eulerAngles.y = .pi
             }
-            scene.rootNode.addChildNode(panel)
+            store.scene.rootNode.addChildNode(panel)
+        }
+        selectedPhotos = []
+    }
+
+    private static func normalizedOrientation(_ image: UIImage) -> UIImage {
+        guard image.imageOrientation != .up, image.size.width > 0, image.size.height > 0 else { return image }
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: image.size, format: format).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: image.size))
         }
     }
 
