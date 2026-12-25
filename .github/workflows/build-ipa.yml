@@ -380,6 +380,7 @@ jobs:
       - name: Add the virtual scene editor source
         run: |
           cp "$GITHUB_WORKSPACE/patches/VirtualSceneCamera.swift" source/Andarium/Andarium/Shared/VirtualSceneCamera.swift
+          cp "$GITHUB_WORKSPACE/patches/KaliMinimal.swift" source/Andarium/Andarium/Shared/KaliMinimal.swift
           cp "$GITHUB_WORKSPACE/patches/virtual_scene_frame_bridge.h" source/darwin/device/camera/virtual_scene_frame_bridge.h
           cp "$GITHUB_WORKSPACE/patches/virtual_scene_frame_bridge.h" source/darwin/platform/synthetic_camera/virtual_scene_frame_bridge.h
           cp "$GITHUB_WORKSPACE/patches/virtual_scene_frame_bridge.cpp" source/darwin/platform/synthetic_camera/virtual_scene_frame_bridge.cpp
@@ -929,7 +930,7 @@ jobs:
           settings = Path("source/Andarium/Andarium/Shared/Settings.swift")
           s_text = settings.read_text()
           s_state = "    @State private var portForwardingOpen = false"
-          s_state_new = s_state + "\n    @State private var virtualSceneOpen = false"
+          s_state_new = s_state + "\n    @State private var virtualSceneOpen = false\n    @State private var kaliMinimalOpen = false"
           if s_text.count(s_state) != 1:
               raise SystemExit("Expected one portForwardingOpen state in Settings.swift")
           s_text = s_text.replace(s_state, s_state_new, 1)
@@ -944,6 +945,12 @@ jobs:
               '                            }\n'
               '                            .foregroundStyle(.primary)\n'
               '                        }\n'
+              '                        Section("Kali Linux (Minimal)") {\n'
+              '                            Button { kaliMinimalOpen = true } label: {\n'
+              '                                rowLabel("Kali setup & launch commands", symbol: "terminal.fill")\n'
+              '                            }\n'
+              '                            .foregroundStyle(.primary)\n'
+              '                        }\n'
               '                    }'
           )
           if s_text.count(s_perf) != 1:
@@ -951,11 +958,23 @@ jobs:
           s_text = s_text.replace(s_perf, s_perf_new, 1)
 
           s_sheet = "        #if FEEDBACK_MAIL\n        .sendFeedbackSheet(model)\n        #endif"
-          s_sheet_new = "        .sheet(isPresented: $virtualSceneOpen) { VirtualSceneCamera() }\n" + s_sheet
+          s_sheet_new = (
+              "        .sheet(isPresented: $virtualSceneOpen) { VirtualSceneCamera() }\n"
+              "        .sheet(isPresented: $kaliMinimalOpen) { KaliMinimalSheet() }\n"
+              + s_sheet
+          )
           if s_text.count(s_sheet) != 1:
               raise SystemExit("Expected one sendFeedbackSheet in Settings.swift")
           s_text = s_text.replace(s_sheet, s_sheet_new, 1)
           settings.write_text(s_text)
+
+          root_sec = Path("source/Andarium/Andarium/Shared/RootSection.swift")
+          r_text = root_sec.read_text()
+          r_target = "                RootRow()"
+          r_replace = "                RootRow()\n                RowDivider()\n                KaliMinimalRow()"
+          if r_text.count(r_target) != 1:
+              raise SystemExit("Expected one RootRow() in RootSection.swift")
+          root_sec.write_text(r_text.replace(r_target, r_replace, 1))
 
           PY
           git -C source diff --check

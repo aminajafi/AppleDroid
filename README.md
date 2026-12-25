@@ -27,6 +27,14 @@ AppleDroid includes a pre-boot **Back Camera Source** selector on the Home scree
 
 See [docs/virtual-scene-camera-port.md](docs/virtual-scene-camera-port.md) for architecture and integration details.
 
+## Kali Linux (Minimal)
+
+AppleDroid includes an optional **Kali Linux (Minimal)** toggle in the Root section on the Home screen:
+
+- Automatically requests **Root (Magisk)** and keeps the IPA size unchanged by installing `kalifs-arm64-minimal` (~200 MB) into `/data/local/nhsystem/kali-arm64` on demand via [scripts/install-kali-minimal.sh](scripts/install-kali-minimal.sh).
+- Supports CLI, web, and TCP/IP or VPN (`tun0`) tools (`nmap`, `sqlmap`, `ffuf`, `python3`, etc.).
+- **iOS Sandbox Limitation:** Hardware Wi-Fi monitor mode, packet injection, USB OTG Wi-Fi adapters, and USB HID/BadUSB are not available inside the iOS User-Mode Linux sandbox.
+
 ## Roadmap
 
 1. Establish an independent AppleDroid build and release pipeline.
