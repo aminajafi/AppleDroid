@@ -568,6 +568,200 @@ jobs:
               "    } else if (text == \"synthetic:virtual-scene\") {\n        choice.synthetic = true;\n        choice.profile = uml::camera::SyntheticProfile::virtualScene;\n    } else {\n        choice.invalid = true;",
               "virtual scene source parser"
           )
+          hybrid_camera_class = '''/* Pairs the virtual-scene back camera (index 0) with the iPhone's real front
+           * camera (index 1) so the guest receives a valid backAndFront layout while
+           * keeping virtual scene output on the back camera. */
+          class HybridVirtualSceneCamera final : public uml::platform::Camera {
+          public:
+              HybridVirtualSceneCamera(
+                  uml::camera::CameraSourceHandle synthetic,
+                  uml::camera::CameraSourceHandle host,
+                  std::size_t hostFrontIndex)
+                  : synthetic_(std::move(synthetic))
+                  , host_(std::move(host))
+                  , hostFrontIndex_(hostFrontIndex)
+              {
+                  auto synCameras = synthetic_->cameras();
+                  auto hostCameras = host_->cameras();
+                  syntheticCount_ = synCameras.size();
+                  hostCount_ = hostCameras.size();
+                  if (!synCameras.empty()) cameras_.push_back(std::move(synCameras[0]));
+                  if (hostFrontIndex_ < hostCameras.size()) cameras_.push_back(std::move(hostCameras[hostFrontIndex_]));
+              }
+
+              [[nodiscard]] std::vector<uml::platform::CameraInfo> cameras() const override { return cameras_; }
+              [[nodiscard]] std::vector<std::vector<std::size_t>> concurrentSets() const override
+              {
+                  return cameras_.size() >= 2 ? std::vector<std::vector<std::size_t>>{{0, 1}}
+                                              : std::vector<std::vector<std::size_t>>{};
+              }
+              [[nodiscard]] std::string hostModel() const override { return host_->hostModel(); }
+              [[nodiscard]] std::uint64_t now() const noexcept override { return host_->now(); }
+              [[nodiscard]] std::unique_ptr<uml::platform::Nv12Transformer> makeFrameTransformer() const override
+              {
+                  return host_->makeFrameTransformer();
+              }
+              [[nodiscard]] std::uint32_t stillWorkingBytesPerPixel() const noexcept override
+              {
+                  return host_->stillWorkingBytesPerPixel();
+              }
+              [[nodiscard]] std::uint32_t turnedStillWorkingBytesPerPixel() const noexcept override
+              {
+                  return host_->turnedStillWorkingBytesPerPixel();
+              }
+
+              [[nodiscard]] std::unique_ptr<uml::platform::CameraSession> openSession(
+                  uml::platform::CameraSessionDelegate& delegate) override
+              {
+                  auto session = std::make_unique<Session>(delegate, hostFrontIndex_, syntheticCount_, hostCount_);
+                  session->syntheticSession_ = synthetic_->openSession(session->syntheticDelegate_);
+                  session->hostSession_ = host_->openSession(session->hostDelegate_);
+                  if (session->syntheticSession_ == nullptr && session->hostSession_ == nullptr) return nullptr;
+                  return session;
+              }
+
+          private:
+              class DelegateProxy final : public uml::platform::CameraSessionDelegate {
+              public:
+                  DelegateProxy(
+                      uml::platform::CameraSessionDelegate& target,
+                      std::size_t sourceIndex,
+                      std::size_t exposedIndex)
+                      : target_(target), sourceIndex_(sourceIndex), exposedIndex_(exposedIndex)
+                  {
+                  }
+
+                  void cameraFrame(std::size_t camera, uml::platform::CameraFrame frame) override
+                  {
+                      if (camera != sourceIndex_) return;
+                      frame.exposure.activeCamera = static_cast<std::uint32_t>(exposedIndex_);
+                      target_.cameraFrame(exposedIndex_, std::move(frame));
+                  }
+                  void cameraStill(std::size_t camera, uml::platform::CameraStillResult result) override
+                  {
+                      if (camera != sourceIndex_) return;
+                      result.exposure.activeCamera = static_cast<std::uint32_t>(exposedIndex_);
+                      target_.cameraStill(exposedIndex_, std::move(result));
+                  }
+                  void cameraEvent(uml::platform::CameraEvent event) override
+                  {
+                      if (event.camera != sourceIndex_ && event.camera != uml::platform::allCameras) return;
+                      event.camera = exposedIndex_;
+                      target_.cameraEvent(event);
+                  }
+                  void cameraPresentation(std::size_t camera, const uml::platform::CameraPresentation& presentation) override
+                  {
+                      if (camera != sourceIndex_) return;
+                      target_.cameraPresentation(exposedIndex_, presentation);
+                  }
+
+              private:
+                  uml::platform::CameraSessionDelegate& target_;
+                  std::size_t sourceIndex_;
+                  std::size_t exposedIndex_;
+              };
+
+              class Session final : public uml::platform::CameraSession {
+              public:
+                  Session(
+                      uml::platform::CameraSessionDelegate& delegate,
+                      std::size_t hostFrontIndex,
+                      std::size_t syntheticCount,
+                      std::size_t hostCount)
+                      : syntheticDelegate_(delegate, 0, 0)
+                      , hostDelegate_(delegate, hostFrontIndex, 1)
+                      , hostFrontIndex_(hostFrontIndex)
+                      , syntheticCount_(syntheticCount)
+                      , hostCount_(hostCount)
+                  {
+                  }
+
+                  ~Session() override { stop(); }
+
+                  [[nodiscard]] bool startVideo(
+                      std::size_t camera, std::uint32_t width, std::uint32_t height,
+                      std::uint32_t frameRate) override
+                  {
+                      if (camera == 0)
+                          return syntheticSession_ != nullptr && syntheticSession_->startVideo(0, width, height, frameRate);
+                      if (camera == 1)
+                          return hostSession_ != nullptr && hostSession_->startVideo(hostFrontIndex_, width, height, frameRate);
+                      return false;
+                  }
+                  void stopVideo(std::size_t camera) override
+                  {
+                      if (camera == 0 && syntheticSession_ != nullptr) syntheticSession_->stopVideo(0);
+                      if (camera == 1 && hostSession_ != nullptr) hostSession_->stopVideo(hostFrontIndex_);
+                  }
+                  void apply(std::size_t camera, const uml::platform::CameraSettings& settings) override
+                  {
+                      if (camera == 0 && syntheticSession_ != nullptr) syntheticSession_->apply(0, settings);
+                      if (camera == 1 && hostSession_ != nullptr) hostSession_->apply(hostFrontIndex_, settings);
+                  }
+                  [[nodiscard]] bool takeStill(
+                      std::size_t camera, const uml::platform::CameraStillRequest& request) override
+                  {
+                      if (camera == 0)
+                          return syntheticSession_ != nullptr && syntheticSession_->takeStill(0, request);
+                      if (camera == 1)
+                          return hostSession_ != nullptr && hostSession_->takeStill(hostFrontIndex_, request);
+                      return false;
+                  }
+                  void setAnchors(std::span<const std::optional<std::size_t>> formatOfCamera,
+                                  const uml::platform::CameraLimits& limits) override
+                  {
+                      if (syntheticSession_ != nullptr) {
+                          std::vector<std::optional<std::size_t>> synFormats(syntheticCount_);
+                          if (!formatOfCamera.empty() && !synFormats.empty()) synFormats[0] = formatOfCamera[0];
+                          syntheticSession_->setAnchors(synFormats, limits);
+                      }
+                      if (hostSession_ != nullptr) {
+                          std::vector<std::optional<std::size_t>> hostFormats(hostCount_);
+                          if (formatOfCamera.size() > 1 && hostFrontIndex_ < hostFormats.size())
+                              hostFormats[hostFrontIndex_] = formatOfCamera[1];
+                          hostSession_->setAnchors(hostFormats, limits);
+                      }
+                  }
+                  void stop() override
+                  {
+                      if (syntheticSession_ != nullptr) syntheticSession_->stop();
+                      if (hostSession_ != nullptr) hostSession_->stop();
+                  }
+
+                  DelegateProxy syntheticDelegate_;
+                  DelegateProxy hostDelegate_;
+                  std::unique_ptr<uml::platform::CameraSession> syntheticSession_;
+                  std::unique_ptr<uml::platform::CameraSession> hostSession_;
+                  std::size_t hostFrontIndex_;
+                  std::size_t syntheticCount_;
+                  std::size_t hostCount_;
+              };
+
+              uml::camera::CameraSourceHandle synthetic_;
+              uml::camera::CameraSourceHandle host_;
+              std::size_t hostFrontIndex_;
+              std::size_t syntheticCount_ {};
+              std::size_t hostCount_ {};
+              std::vector<uml::platform::CameraInfo> cameras_;
+          };
+
+          struct SourceChoice {'''
+          hybrid_camera_class = "\n".join(
+              line[10:] if line.startswith("          ") else line
+              for line in hybrid_camera_class.splitlines()
+          )
+          replace_once(
+              "source/Kernarium/Runtime/KernariumCamera.hpp",
+              "struct SourceChoice {",
+              hybrid_camera_class,
+              "hybrid virtual scene camera wrapper"
+          )
+          replace_once(
+              "source/Kernarium/Runtime/KernariumCamera.hpp",
+              "    if (choice.synthetic)\n        return uml::camera::makeSyntheticCameraSource(choice.profile);",
+              "    if (choice.synthetic) {\n        auto syn = uml::camera::makeSyntheticCameraSource(choice.profile);\n        if (choice.profile == uml::camera::SyntheticProfile::virtualScene && syn != nullptr) {\n            if (auto hostSource = host(); hostSource != nullptr) {\n                const auto hostCameras = hostSource->cameras();\n                for (std::size_t i = 0; i < hostCameras.size(); ++i) {\n                    if (hostCameras[i].position == uml::platform::CameraPosition::front) {\n                        return std::make_shared<HybridVirtualSceneCamera>(std::move(syn), std::move(hostSource), i);\n                    }\n                }\n            }\n        }\n        return syn;\n    }",
+              "hybrid virtual scene source selection"
+          )
           virtual_profile = (
               "    case SyntheticCameraProfile::virtualScene: {\n"
               "        profile.model = \"RabotecVirtualScene1,1\";\n"
@@ -674,11 +868,12 @@ jobs:
               raise SystemExit("Could not locate end of CameraRow")
           new = """struct CameraRow: View {
               @Environment(AppModel.self) private var model
+              @AppStorage("rabotec.virtualSceneCamera.enabled") private var virtualSceneEnabled = false
               @State private var virtualScenePresented = false
 
               var body: some View {
                   let access = model.cameraAccess
-                  VStack(spacing: 8) {
+                  VStack(alignment: .leading, spacing: 8) {
                       OptionRow(
                           title: CameraWords.title, symbol: "camera.fill",
                           detail: CameraWords.detail(for: access), dimmed: access.refuses
@@ -693,6 +888,22 @@ jobs:
                       }
                       .accessibilityHint(CameraWords.hint(for: access))
 
+                      VStack(alignment: .leading, spacing: 6) {
+                          Picker("Back Camera Source", selection: $virtualSceneEnabled) {
+                              Text("iPhone Camera").tag(false)
+                              Text("Virtual Scene").tag(true)
+                          }
+                          .pickerStyle(.segmented)
+                          .accessibilityIdentifier("home-camera-source-picker")
+
+                          Text("Choose the back camera source before starting Android. Virtual Scene routes the 3D editor to the back camera and keeps the iPhone front camera active. Changing this while running requires restarting Android.")
+                              .font(.caption)
+                              .foregroundStyle(.secondary)
+                              .fixedSize(horizontal: false, vertical: true)
+                      }
+                      .padding(.leading, 58)
+                      .padding(.trailing, 4)
+
                       Button { virtualScenePresented = true } label: {
                           Label("Configure virtual scene", systemImage: "view.3d")
                               .font(.subheadline.weight(.medium))
@@ -706,7 +917,7 @@ jobs:
                   // The producer is hosted by ScenePreview. Restore its host after an app
                   // relaunch when the persisted virtual-camera switch is still enabled.
                   .onAppear {
-                      if UserDefaults.standard.bool(forKey: "rabotec.virtualSceneCamera.enabled") {
+                      if virtualSceneEnabled {
                           virtualScenePresented = true
                       }
                   }

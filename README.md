@@ -16,6 +16,17 @@ AppleDroid is an independent RABOTEC product with its own product identity, appl
 - A future OS catalog and user-importable compatible system images.
 - One active guest runtime at a time, with the ability to manage multiple installed guest environments over time.
 
+## Virtual Scene Camera
+
+AppleDroid includes a pre-boot **Back Camera Source** selector on the Home screen before starting Android:
+
+- **iPhone Camera:** Passes the iPhone's physical back and front cameras to the Android guest.
+- **Virtual Scene:** Routes the built-in 3D SceneKit editor (`Configure virtual scene`) to Android's **back camera** (640x480, 1280x720, and 1920x1080 NV12 streams + still capture), while keeping the **front camera** connected to the iPhone's real front camera.
+
+> **Important:** Select your desired camera source **before** starting the Android guest. Android's camera HAL layout and `CameraCharacteristics` are composed at boot; changing the camera source while Android is running requires restarting the guest to take effect.
+
+See [docs/virtual-scene-camera-port.md](docs/virtual-scene-camera-port.md) for architecture and integration details.
+
 ## Roadmap
 
 1. Establish an independent AppleDroid build and release pipeline.
