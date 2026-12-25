@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 import SwiftUI
 
+private enum RabotecEnvironmentChoice {
+    case lineage
+    case kali
+}
+
 struct RabotecHomeGate: View {
     let hints: ScreenHints
     @AppStorage("rabotec.appledroid.onboarding.completed") private var completed = false
@@ -12,8 +17,16 @@ struct RabotecHomeGate: View {
 
 private struct RabotecOnboardingView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.openURL) private var openURL
+    @AppStorage("rabotec.kaliMinimal.enabled") private var kaliEnabled = false
+    @AppStorage("rabotec.kaliMinimal.profile") private var kaliProfile = "off"
+    @State private var selected: RabotecEnvironmentChoice = .lineage
     @State private var logoIsAlive = false
     let onContinue: () -> Void
+
+    private let debianRequestURL = URL(string: "https://github.com/aminajafi/AppleDroid/issues/new?title=Request%3A+Debian+Guest+Environment&body=I+would+like+to+request+Debian+Linux+guest+support+in+RABOTEC+AppleDroid.")!
+    private let ubuntuRequestURL = URL(string: "https://github.com/aminajafi/AppleDroid/issues/new?title=Request%3A+Ubuntu+Guest+Environment&body=I+would+like+to+request+Ubuntu+Linux+guest+support+in+RABOTEC+AppleDroid.")!
+
     var body: some View {
         ZStack {
             Color(.systemBackground).ignoresSafeArea()
@@ -39,18 +52,63 @@ private struct RabotecOnboardingView: View {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("CHOOSE YOUR ENVIRONMENT").font(.caption.weight(.bold)).tracking(1.2)
                             .foregroundStyle(.secondary).padding(.leading, 5)
-                        OSChoiceCard(symbol: "cpu", title: "Android LineageOS", detail: "Android guest environment", status: "IN CURRENT BUILD", available: true)
-                        OSChoiceCard(symbol: "shield.lefthalf.filled", title: "Kali NetHunter + RootFS", detail: "Rooted Android with Kali tools", status: "NOT AVAILABLE", available: false)
-                        OSChoiceCard(symbol: "terminal", title: "Debian", detail: "Linux guest environment", status: "PLANNED", available: false)
-                        OSChoiceCard(symbol: "terminal.fill", title: "Ubuntu", detail: "Linux guest environment", status: "PLANNED", available: false)
+                        Button { selected = .lineage } label: {
+                            OSChoiceCard(
+                                symbol: "cpu",
+                                title: "Android LineageOS",
+                                detail: "Android guest environment",
+                                status: "IN CURRENT BUILD",
+                                available: true,
+                                selected: selected == .lineage
+                            )
+                        }
+                        .buttonStyle(.plain)
+
+                        Button { selected = .kali } label: {
+                            OSChoiceCard(
+                                symbol: "shield.lefthalf.filled",
+                                title: "Kali NetHunter + RootFS",
+                                detail: "Rooted Android with Kali Minimal (~200 MB)",
+                                status: "MINIMAL ROOTFS",
+                                available: true,
+                                selected: selected == .kali
+                            )
+                        }
+                        .buttonStyle(.plain)
+
+                        Button { openURL(debianRequestURL) } label: {
+                            OSChoiceCard(
+                                symbol: "terminal",
+                                title: "Debian",
+                                detail: "Linux guest environment",
+                                status: "REQUEST ->",
+                                available: false,
+                                selected: false
+                            )
+                        }
+                        .buttonStyle(.plain)
+
+                        Button { openURL(ubuntuRequestURL) } label: {
+                            OSChoiceCard(
+                                symbol: "terminal.fill",
+                                title: "Ubuntu",
+                                detail: "Linux guest environment",
+                                status: "REQUEST ->",
+                                available: false,
+                                selected: false
+                            )
+                        }
+                        .buttonStyle(.plain)
                     }.padding(.horizontal, 20)
                     VStack(alignment: .leading, spacing: 10) {
                         Text("HOW TO USE").font(.caption.weight(.bold)).tracking(1.2)
                             .foregroundStyle(.secondary).padding(.leading, 5)
                         Label("Location: Use the map button next to Location on Home to pick a manual GPS coordinate, or clear it to use your iPhone’s live GPS.",
                               systemImage: "location.fill")
-                        Label("Virtual Camera: Open Configure virtual scene under Camera, add your photos onto any wall, move/aim the camera, and turn on Use as Android camera.",
+                        Label("Virtual Camera: Pick Virtual Scene under Camera before booting, open Configure virtual scene, and place photos on any wall.",
                               systemImage: "view.3d")
+                        Label("Kali + RootFS: Enables Magisk Root and provides the Kali Minimal (~200 MB) setup commands under Root on Home.",
+                              systemImage: "terminal.fill")
                         Label("For smoother performance, run one guest operating system at a time. Installed environments can be managed separately.",
                               systemImage: "speedometer")
                     }
@@ -69,9 +127,21 @@ private struct RabotecOnboardingView: View {
                 }.frame(maxWidth: 520).frame(maxWidth: .infinity)
             }
             .safeAreaInset(edge: .bottom) {
-                Button(action: onContinue) {
-                    HStack(spacing: 10) { Text("Continue with LineageOS"); Image(systemName: "arrow.right") }
-                        .font(.body.weight(.semibold)).frame(maxWidth: .infinity).frame(height: 52)
+                Button {
+                    if selected == .kali {
+                        kaliEnabled = true
+                        kaliProfile = "minimal"
+                    } else {
+                        kaliEnabled = false
+                        kaliProfile = "off"
+                    }
+                    onContinue()
+                } label: {
+                    HStack(spacing: 10) {
+                        Text(selected == .kali ? "Continue with Kali + RootFS" : "Continue with LineageOS")
+                        Image(systemName: "arrow.right")
+                    }
+                    .font(.body.weight(.semibold)).frame(maxWidth: .infinity).frame(height: 52)
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(Color(red: 0.34, green: 0.76, blue: 0.02))
@@ -82,13 +152,14 @@ private struct RabotecOnboardingView: View {
                 .background(.bar)
             }
         }.statusBarHidden(false).onAppear {
+            if kaliEnabled { selected = .kali }
             guard !reduceMotion else { return }
             withAnimation(.easeInOut(duration: 2.2).repeatForever(autoreverses: true)) { logoIsAlive = true }
         }
     }
 }
 private struct OSChoiceCard: View {
-    let symbol: String; let title: String; let detail: String; let status: String; let available: Bool
+    let symbol: String; let title: String; let detail: String; let status: String; let available: Bool; let selected: Bool
     var body: some View {
         HStack(spacing: 13) {
             Image(systemName: symbol).font(.system(size: 22, weight: .semibold))
@@ -103,8 +174,13 @@ private struct OSChoiceCard: View {
                 .foregroundStyle(available ? Color.accentColor : Color.secondary)
                 .multilineTextAlignment(.trailing).frame(maxWidth: 104, alignment: .trailing)
         }.padding(13).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 19))
-            .overlay { RoundedRectangle(cornerRadius: 19).strokeBorder(available ? Color.accentColor.opacity(0.35) : Color.primary.opacity(0.06)) }
-            .opacity(available ? 1 : 0.72).accessibilityElement(children: .combine)
+            .overlay {
+                RoundedRectangle(cornerRadius: 19).strokeBorder(
+                    selected ? Color.accentColor : (available ? Color.accentColor.opacity(0.25) : Color.primary.opacity(0.06)),
+                    lineWidth: selected ? 2 : 1
+                )
+            }
+            .opacity(available ? 1 : 0.78).accessibilityElement(children: .combine)
     }
 }
 private struct RabotecBrandMark: View {
