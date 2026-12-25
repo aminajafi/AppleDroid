@@ -98,6 +98,9 @@ struct KaliMinimalRow: View {
             if kaliEnabled && profileRaw == KaliRootfsProfile.off.rawValue {
                 profileRaw = KaliRootfsProfile.minimal.rawValue
             }
+            if selectedProfile != .off && !model.rootOn {
+                model.setRoot(true)
+            }
         }
         .sheet(isPresented: $setupPresented) {
             KaliMinimalSheet()

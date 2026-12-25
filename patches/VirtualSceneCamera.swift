@@ -26,47 +26,119 @@ private final class VirtualSceneStore {
     }
 }
 
+private enum VirtualSceneOrientation: String, CaseIterable, Identifiable {
+    case portrait
+    case landscape
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .portrait: return "Portrait (9:16)"
+        case .landscape: return "Landscape (16:9)"
+        }
+    }
+
+    /// Aspect ratio (width / height) of the capture frame in the editor preview.
+    var previewAspectRatio: CGFloat {
+        switch self {
+        case .portrait: return 9.0 / 16.0
+        case .landscape: return 16.0 / 9.0
+        }
+    }
+}
+
+/// Computes the exact centered capture rectangle inside `containerSize` for `orientation`.
+private func virtualSceneCaptureRect(in containerSize: CGSize, orientation: VirtualSceneOrientation) -> CGRect {
+    guard containerSize.width > 0, containerSize.height > 0 else { return .zero }
+    let targetAspect = orientation.previewAspectRatio
+    let containerAspect = containerSize.width / containerSize.height
+    let width: CGFloat
+    let height: CGFloat
+    if containerAspect > targetAspect {
+        height = containerSize.height * 0.92
+        width = height * targetAspect
+    } else {
+        width = containerSize.width * 0.92
+        height = width / targetAspect
+    }
+    return CGRect(
+        x: (containerSize.width - width) / 2,
+        y: (containerSize.height - height) / 2,
+        width: width,
+        height: height
+    )
+}
+
 /// A lightweight, editable 3D scene used to compose the virtual camera view.
 /// The guest-camera frame bridge is deliberately kept separate from this UI.
 struct VirtualSceneCamera: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage("rabotec.virtualSceneCamera.enabled") private var virtualCameraEnabled = false
+    @AppStorage("rabotec.virtualSceneCamera.orientation") private var orientationRaw = VirtualSceneOrientation.portrait.rawValue
     @State private var selectedPhotos: [PhotosPickerItem] = []
     @State private var store = VirtualSceneStore.shared
     @State private var lastDragTranslation = CGSize.zero
 
+    private var orientation: VirtualSceneOrientation {
+        VirtualSceneOrientation(rawValue: orientationRaw) ?? .portrait
+    }
+
     var body: some View {
         NavigationStack {
-            VStack(spacing: 14) {
-                ScenePreview(scene: store.scene, cameraPosition: store.cameraPosition, yaw: store.cameraYaw, pitch: store.cameraPitch, isPublishing: virtualCameraEnabled)
-                    .simultaneousGesture(
-                        DragGesture(minimumDistance: 8)
-                            .onChanged { value in
-                                let dx = Float(value.translation.width - lastDragTranslation.width) * 0.004
-                                let dy = Float(value.translation.height - lastDragTranslation.height) * 0.004
-                                lastDragTranslation = value.translation
-                                store.cameraYaw -= dx
-                                store.cameraPitch = min(max(store.cameraPitch - dy, -0.9), 0.9)
-                            }
-                            .onEnded { _ in lastDragTranslation = .zero }
-                    )
-                    .overlay(alignment: .bottomTrailing) {
-                        Text("Swipe to look around")
-                            .font(.caption2.weight(.medium))
-                            .padding(8)
-                            .background(.ultraThinMaterial, in: Capsule())
-                            .padding(10)
+            VStack(spacing: 12) {
+                GeometryReader { proxy in
+                    let captureRect = virtualSceneCaptureRect(in: proxy.size, orientation: orientation)
+                    ZStack {
+                        ScenePreview(
+                            scene: store.scene,
+                            cameraPosition: store.cameraPosition,
+                            yaw: store.cameraYaw,
+                            pitch: store.cameraPitch,
+                            isPublishing: virtualCameraEnabled,
+                            orientation: orientation
+                        )
+                        .simultaneousGesture(
+                            DragGesture(minimumDistance: 8)
+                                .onChanged { value in
+                                    let dx = Float(value.translation.width - lastDragTranslation.width) * 0.004
+                                    let dy = Float(value.translation.height - lastDragTranslation.height) * 0.004
+                                    lastDragTranslation = value.translation
+                                    store.cameraYaw -= dx
+                                    store.cameraPitch = min(max(store.cameraPitch - dy, -0.9), 0.9)
+                                }
+                                .onEnded { _ in lastDragTranslation = .zero }
+                        )
+
+                        // Dim outside the exact capture frame so the user sees precisely what will be captured.
+                        CaptureFrameOverlay(captureRect: captureRect, orientation: orientation)
                             .allowsHitTesting(false)
                     }
-                    .clipShape(RoundedRectangle(cornerRadius: 18))
-                    .overlay(alignment: .topLeading) {
-                        Label("VIRTUAL SCENE", systemImage: "view.3d")
-                            .font(.caption.weight(.bold))
-                            .padding(10)
-                            .background(.ultraThinMaterial, in: Capsule())
-                            .padding(12)
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    Text("Swipe to look around")
+                        .font(.caption2.weight(.medium))
+                        .padding(8)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .padding(10)
+                        .allowsHitTesting(false)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 18))
+                .overlay(alignment: .topLeading) {
+                    Label("VIRTUAL SCENE", systemImage: "view.3d")
+                        .font(.caption.weight(.bold))
+                        .padding(10)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .padding(12)
+                }
+                .frame(maxHeight: .infinity)
+
+                Picker("Camera Orientation", selection: $orientationRaw) {
+                    ForEach(VirtualSceneOrientation.allCases) { item in
+                        Text(item.title).tag(item.rawValue)
                     }
-                    .frame(maxHeight: .infinity)
+                }
+                .pickerStyle(.segmented)
 
                 Toggle("Use as Android camera", isOn: $virtualCameraEnabled)
                     .font(.subheadline.weight(.medium))
@@ -283,12 +355,41 @@ private func publishVirtualSceneNV12(
     )
 }
 
+private struct CaptureFrameOverlay: View {
+    let captureRect: CGRect
+    let orientation: VirtualSceneOrientation
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            Path { path in
+                path.addRect(CGRect(x: -2000, y: -2000, width: 6000, height: 6000))
+                path.addRect(captureRect)
+            }
+            .fill(Color.black.opacity(0.45), style: FillStyle(eoFill: true))
+
+            RoundedRectangle(cornerRadius: 6)
+                .strokeBorder(Color.green.opacity(0.9), style: StrokeStyle(lineWidth: 2, dash: [8, 5]))
+                .frame(width: max(captureRect.width, 0), height: max(captureRect.height, 0))
+                .position(x: captureRect.midX, y: captureRect.midY)
+
+            Text(orientation == .portrait ? "CAPTURE 9:16" : "CAPTURE 16:9")
+                .font(.caption2.weight(.bold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(Color.green.opacity(0.85), in: Capsule())
+                .position(x: captureRect.midX, y: max(captureRect.minY + 16, 16))
+        }
+    }
+}
+
 private struct ScenePreview: UIViewRepresentable {
     let scene: SCNScene
     let cameraPosition: SIMD3<Float>
     let yaw: Float
     let pitch: Float
     let isPublishing: Bool
+    let orientation: VirtualSceneOrientation
 
     func makeCoordinator() -> Coordinator { Coordinator.shared }
 
@@ -300,7 +401,7 @@ private struct ScenePreview: UIViewRepresentable {
         view.autoenablesDefaultLighting = true
         view.antialiasingMode = .multisampling4X
         view.backgroundColor = .black
-        context.coordinator.attach(view, publishing: isPublishing)
+        context.coordinator.attach(view, publishing: isPublishing, orientation: orientation)
         return view
     }
 
@@ -308,7 +409,7 @@ private struct ScenePreview: UIViewRepresentable {
         guard let camera = scene.rootNode.childNode(withName: "virtual-camera", recursively: true) else { return }
         camera.position = SCNVector3(cameraPosition.x, cameraPosition.y, cameraPosition.z)
         camera.eulerAngles = SCNVector3(pitch, yaw, 0)
-        context.coordinator.setPublishing(isPublishing, view: view)
+        context.coordinator.setPublishing(isPublishing, view: view, orientation: orientation)
     }
 
     static func dismantleUIView(_ uiView: SCNView, coordinator: Coordinator) {
@@ -322,6 +423,7 @@ private struct ScenePreview: UIViewRepresentable {
         private var view: SCNView?
         private var displayLink: CADisplayLink?
         private var isPublishing = false
+        private var orientation: VirtualSceneOrientation = .portrait
         private let ciContext = CIContext(options: [.cacheIntermediates: false])
         private var pixelBuffer: CVPixelBuffer?
 
@@ -335,13 +437,15 @@ private struct ScenePreview: UIViewRepresentable {
                 name: UIApplication.willEnterForegroundNotification, object: nil)
         }
 
-        func attach(_ view: SCNView, publishing: Bool) {
+        func attach(_ view: SCNView, publishing: Bool, orientation: VirtualSceneOrientation) {
             self.view = view
-            setPublishing(publishing, view: view)
+            self.orientation = orientation
+            setPublishing(publishing, view: view, orientation: orientation)
         }
 
-        func setPublishing(_ enabled: Bool, view: SCNView) {
+        func setPublishing(_ enabled: Bool, view: SCNView, orientation: VirtualSceneOrientation) {
             self.view = view
+            self.orientation = orientation
             isPublishing = enabled
             if enabled {
                 startDisplayLink()
@@ -398,9 +502,28 @@ private struct ScenePreview: UIViewRepresentable {
             let image = view.snapshot()
             guard image.size.width > 0, image.size.height > 0,
                   let sourceImage = CIImage(image: image) else { return }
-            let ciImage = sourceImage.transformed(
-                by: CGAffineTransform(scaleX: CGFloat(width) / image.size.width,
-                                      y: CGFloat(height) / image.size.height))
+            let captureRectInPoints = virtualSceneCaptureRect(in: view.bounds.size, orientation: orientation)
+            let scaleX = sourceImage.extent.width / max(view.bounds.width, 1)
+            let scaleY = sourceImage.extent.height / max(view.bounds.height, 1)
+            // CIImage has origin at bottom-left, while UIKit bounds have origin at top-left.
+            let cropRect = CGRect(
+                x: captureRectInPoints.minX * scaleX,
+                y: sourceImage.extent.height - captureRectInPoints.maxY * scaleY,
+                width: captureRectInPoints.width * scaleX,
+                height: captureRectInPoints.height * scaleY
+            ).intersection(sourceImage.extent)
+            guard cropRect.width > 0, cropRect.height > 0 else { return }
+
+            let cropped = sourceImage.cropped(to: cropRect)
+                .transformed(by: CGAffineTransform(translationX: -cropRect.minX, y: -cropRect.minY))
+            // Android back camera has sensorOrientation = 90 (rotates 90° CW for display).
+            // Pre-rotate portrait captures 90° CCW (.left) so Android displays them upright.
+            let oriented = orientation == .portrait ? cropped.oriented(.left) : cropped
+            let normalized = oriented.transformed(
+                by: CGAffineTransform(translationX: -oriented.extent.minX, y: -oriented.extent.minY))
+            let ciImage = normalized.transformed(
+                by: CGAffineTransform(scaleX: CGFloat(width) / max(normalized.extent.width, 1),
+                                      y: CGFloat(height) / max(normalized.extent.height, 1)))
             guard CVPixelBufferLockBaseAddress(pixelBuffer, []) == kCVReturnSuccess else { return }
             defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, []) }
             ciContext.render(ciImage, to: pixelBuffer,
