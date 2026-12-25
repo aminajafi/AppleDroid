@@ -39,6 +39,7 @@ jobs:
         run: |
           git -C source apply --check "$GITHUB_WORKSPACE/patches/manual-gps.patch"
           git -C source apply "$GITHUB_WORKSPACE/patches/manual-gps.patch"
+          git -C source apply "$GITHUB_WORKSPACE/patches/appledroid-ui.patch"
           git -C source diff --check
           # Xcode 27.1 SDK does not expose CMMotionManager.authorizationStatus.
           # Remove only the executable optional authorization-status query.
