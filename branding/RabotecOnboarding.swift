@@ -9,9 +9,41 @@ private enum RabotecEnvironmentChoice {
 struct RabotecHomeGate: View {
     let hints: ScreenHints
     @AppStorage("rabotec.appledroid.onboarding.completed") private var completed = false
+    @AppStorage("rabotec.appledroid.installReported") private var installReported = false
+    @AppStorage("rabotec.appledroid.installId") private var installId = ""
+
     var body: some View {
-        if completed { HomeView(hints: hints) }
-        else { RabotecOnboardingView { withAnimation(.easeInOut(duration: 0.3)) { completed = true } } }
+        Group {
+            if completed { HomeView(hints: hints) }
+            else { RabotecOnboardingView { withAnimation(.easeInOut(duration: 0.3)) { completed = true } } }
+        }
+        .task { await reportInstallIfNeeded() }
+    }
+
+    private func reportInstallIfNeeded() async {
+        guard !installReported else { return }
+        if installId.isEmpty {
+            installId = UUID().uuidString.lowercased()
+        }
+        guard let url = URL(string: "https://rabotec.ir/appi/appledroid-install.php") else { return }
+        let version = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0"
+        let build = (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "1"
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 10
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try? JSONSerialization.data(withJSONObject: [
+            "id": installId,
+            "version": "\(version) (\(build))",
+        ])
+        do {
+            let (_, response) = try await URLSession.shared.data(for: request)
+            if let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) {
+                installReported = true
+            }
+        } catch {
+            // Offline or unreachable; will retry once on a future launch with the same installId.
+        }
     }
 }
 
