@@ -207,7 +207,7 @@ struct VirtualSceneCamera: View {
         }
     }
 
-    private static func makeScene() -> SCNScene {
+    fileprivate static func makeScene() -> SCNScene {
         let scene = SCNScene()
         scene.background.contents = UIColor(red: 0.055, green: 0.075, blue: 0.11, alpha: 1)
 
