@@ -381,6 +381,46 @@ jobs:
         run: |
           cp "$GITHUB_WORKSPACE/patches/VirtualSceneCamera.swift" source/Andarium/Andarium/Shared/VirtualSceneCamera.swift
           cp "$GITHUB_WORKSPACE/patches/KaliMinimal.swift" source/Andarium/Andarium/Shared/KaliMinimal.swift
+          cp "$GITHUB_WORKSPACE/patches/ManualGpsLive.swift" source/Andarium/Andarium/Shared/ManualGpsLive.swift
+          python3 - <<'PY'
+          from pathlib import Path
+          home_sections = Path("source/Andarium/Andarium/Shared/HomeSections.swift")
+          hs = home_sections.read_text()
+          if "ManualLocationPicker(" not in hs:
+              raise SystemExit("Expected ManualLocationPicker call in HomeSections.swift")
+          home_sections.write_text(hs.replace("ManualLocationPicker(", "ManualGpsPickerView(", 1))
+
+          loc_session = Path("source/Andarium/AndariumCore/Sources/AndariumCore/LocationSession.swift")
+          ls = loc_session.read_text()
+          old_block = (
+              "        manualFix = fix\n"
+              "        if let fix {\n"
+              "            held = nil\n"
+              "            if locating {\n"
+              "                updates.stop()\n"
+              "                updates.discard()\n"
+              "                sink.clear()\n"
+              "                sink.report(fix)\n"
+              "            }"
+          )
+          new_block = (
+              "        let wasManual = manualFix != nil\n"
+              "        manualFix = fix\n"
+              "        if let fix {\n"
+              "            held = nil\n"
+              "            if locating {\n"
+              "                if !wasManual {\n"
+              "                    updates.stop()\n"
+              "                    updates.discard()\n"
+              "                    sink.clear()\n"
+              "                }\n"
+              "                sink.report(fix)\n"
+              "            }"
+          )
+          if ls.count(old_block) != 1:
+              raise SystemExit("Expected one manualFix block in LocationSession.swift")
+          loc_session.write_text(ls.replace(old_block, new_block, 1))
+          PY
           cp "$GITHUB_WORKSPACE/patches/virtual_scene_frame_bridge.h" source/darwin/device/camera/virtual_scene_frame_bridge.h
           cp "$GITHUB_WORKSPACE/patches/virtual_scene_frame_bridge.h" source/darwin/platform/synthetic_camera/virtual_scene_frame_bridge.h
           cp "$GITHUB_WORKSPACE/patches/virtual_scene_frame_bridge.cpp" source/darwin/platform/synthetic_camera/virtual_scene_frame_bridge.cpp
